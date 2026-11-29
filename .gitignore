@@ -1,0 +1,31 @@
+
+# Dependências
+node_modules/
+
+# Variáveis de ambiente e credenciais
+.env
+.env.*
+!.env.example
+
+# Arquivos de compilação
+dist/
+build/
+
+# Arquivos de log
+*.log
+logs/
+
+# Relatórios de testes
+coverage/
+
+# Configurações locais do editor
+.vscode/
+.idea/
+
+# Arquivos do sistema operacional
+.DS_Store
+Thumbs.db
+
+# Arquivos temporários
+*.tmp
+*.temp
