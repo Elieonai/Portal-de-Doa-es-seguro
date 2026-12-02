@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { logoutUser } from '../services/auth'
 
 type HelpRequest = {
   id: number
@@ -129,6 +130,7 @@ function BeneficiaryDashboard() {
         <Link
           to="/login"
           className="mt-8 block rounded-lg border border-emerald-700 px-4 py-3 text-center text-sm transition hover:bg-emerald-900"
+          onClick={logoutUser}
         >
           Sair
         </Link>

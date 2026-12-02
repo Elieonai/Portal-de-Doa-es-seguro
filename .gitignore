@@ -29,3 +29,15 @@ Thumbs.db
 # Arquivos temporários
 *.tmp
 *.temp
+# Ferramentas auxiliares de inteligência artificial
+.agents/
+.claude/
+.windsurf/
+skills-lock.json
+
+# Prisma Client gerado automaticamente
+backend/src/generated/prisma/
+
+# Arquivos compilados
+dist/
+build/

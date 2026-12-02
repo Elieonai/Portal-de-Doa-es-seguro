@@ -1,59 +1,76 @@
-
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { registerUser } from '../services/api'
 
 function Register() {
-  const [role, setRole] = useState('donor')
+  const navigate = useNavigate()
+
+  const [role, setRole] = useState<'DONOR' | 'BENEFICIARY'>('DONOR')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [message, setMessage] = useState('')
-  const [isError, setIsError] = useState(false)
+  const [accepted, setAccepted] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    setError('')
 
-    if (password !== confirmPassword) {
-      setIsError(true)
-      setMessage('As senhas não coincidem.')
+    if (loading) return
+
+    if (password.length < 8) {
+      setError('A senha deve possuir pelo menos 8 caracteres.')
       return
     }
 
-    setIsError(false)
-    setMessage(
-      'Formulário validado! O cadastro será disponibilizado após a integração com o servidor.'
-    )
+    if (password !== confirmPassword) {
+      setError('As senhas não coincidem.')
+      return
+    }
+
+    if (!accepted) {
+      setError('Você precisa aceitar os termos do projeto.')
+      return
+    }
+
+    try {
+      setLoading(true)
+
+      await registerUser({
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        password,
+        role,
+      })
+
+      navigate('/login', {
+        replace: true,
+        state: {
+          message: 'Cadastro realizado com sucesso! Faça seu login.',
+        },
+      })
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível realizar o cadastro.'
+      )
+    } finally {
+      setLoading(false)
+    }
   }
 
   const inputClass =
-    'w-full rounded-lg border border-slate-300 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200'
+    'w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100'
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-emerald-50 px-4 py-12">
+    <main className="min-h-screen bg-emerald-50 flex items-center justify-center px-4 py-10">
+      <div className="w-full max-w-lg rounded-2xl bg-white p-8 shadow-lg">
 
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-lg sm:p-8">
-
-        {/* Cabeçalho */}
         <div className="mb-8 text-center">
-
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-100">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="h-8 w-8 text-emerald-600"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8M19 8v6M16 11h6"
-              />
-            </svg>
-          </div>
-
           <Link
             to="/"
             className="text-2xl font-bold text-emerald-700"
@@ -66,221 +83,184 @@ function Register() {
           </h1>
 
           <p className="mt-2 text-sm text-slate-500">
-            Faça parte dessa transformação.
+            Faça parte de uma rede de solidariedade.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
 
-          {/* Seleção de perfil */}
-          <fieldset>
-            <legend className="mb-3 text-sm font-medium text-slate-700">
-              Como deseja participar?
-            </legend>
+          <div>
+            <p className="mb-3 text-sm font-semibold text-slate-700">
+              Como você deseja participar?
+            </p>
 
             <div className="grid grid-cols-2 gap-3">
-
               <label
-                className={`cursor-pointer rounded-xl border-2 p-4 text-center transition ${
-                  role === 'donor'
-                    ? 'border-emerald-500 bg-emerald-50'
-                    : 'border-slate-200 hover:border-emerald-300'
+                className={`cursor-pointer rounded-xl border p-4 text-center ${
+                  role === 'DONOR'
+                    ? 'border-emerald-600 bg-emerald-50'
+                    : 'border-slate-200'
                 }`}
               >
                 <input
                   type="radio"
                   name="role"
-                  value="donor"
-                  checked={role === 'donor'}
-                  onChange={() => setRole('donor')}
+                  value="DONOR"
+                  checked={role === 'DONOR'}
+                  onChange={() => setRole('DONOR')}
                   className="accent-emerald-600"
                 />
 
-                <span className="mt-2 block font-semibold text-emerald-700">
-                  Doador
+                <span className="mt-2 block font-semibold">
+                  Quero doar
                 </span>
 
-                <span className="mt-1 block text-xs text-slate-500">
-                  Quero ajudar
+                <span className="text-xs text-slate-500">
+                  Seja um doador
                 </span>
               </label>
 
               <label
-                className={`cursor-pointer rounded-xl border-2 p-4 text-center transition ${
-                  role === 'beneficiary'
-                    ? 'border-emerald-500 bg-emerald-50'
-                    : 'border-slate-200 hover:border-emerald-300'
+                className={`cursor-pointer rounded-xl border p-4 text-center ${
+                  role === 'BENEFICIARY'
+                    ? 'border-emerald-600 bg-emerald-50'
+                    : 'border-slate-200'
                 }`}
               >
                 <input
                   type="radio"
                   name="role"
-                  value="beneficiary"
-                  checked={role === 'beneficiary'}
-                  onChange={() => setRole('beneficiary')}
+                  value="BENEFICIARY"
+                  checked={role === 'BENEFICIARY'}
+                  onChange={() => setRole('BENEFICIARY')}
                   className="accent-emerald-600"
                 />
 
-                <span className="mt-2 block font-semibold text-emerald-700">
-                  Beneficiário
-                </span>
-
-                <span className="mt-1 block text-xs text-slate-500">
+                <span className="mt-2 block font-semibold">
                   Preciso de ajuda
                 </span>
+
+                <span className="text-xs text-slate-500">
+                  Seja um beneficiário
+                </span>
               </label>
-
             </div>
-          </fieldset>
+          </div>
 
-          {/* Nome completo */}
           <div>
-            <label
-              htmlFor="name"
-              className="mb-2 block text-sm font-medium text-slate-700"
-            >
+            <label htmlFor="name" className="mb-2 block text-sm font-medium">
               Nome completo
             </label>
 
             <input
               id="name"
-              name="name"
               type="text"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Digite seu nome"
               autoComplete="name"
-              placeholder="Digite seu nome completo"
-              className={inputClass}
               required
+              className={inputClass}
             />
           </div>
 
-          {/* E-mail */}
           <div>
-            <label
-              htmlFor="email"
-              className="mb-2 block text-sm font-medium text-slate-700"
-            >
+            <label htmlFor="email" className="mb-2 block text-sm font-medium">
               E-mail
             </label>
 
             <input
               id="email"
-              name="email"
               type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="seu@email.com"
               autoComplete="email"
-              placeholder="Digite seu e-mail"
-              className={inputClass}
               required
+              className={inputClass}
             />
           </div>
 
-          {/* Senha */}
           <div>
-            <label
-              htmlFor="password"
-              className="mb-2 block text-sm font-medium text-slate-700"
-            >
+            <label htmlFor="password" className="mb-2 block text-sm font-medium">
               Senha
             </label>
 
             <input
               id="password"
               type="password"
-              autoComplete="new-password"
-              placeholder="Crie uma senha"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
+              placeholder="Mínimo de 8 caracteres"
+              autoComplete="new-password"
               minLength={8}
-              className={inputClass}
               required
+              className={inputClass}
             />
-
-            <p className="mt-1 text-xs text-slate-500">
-              Utilize pelo menos 8 caracteres.
-            </p>
           </div>
 
-          {/* Confirmação de senha */}
           <div>
-            <label
-              htmlFor="confirmPassword"
-              className="mb-2 block text-sm font-medium text-slate-700"
-            >
+            <label htmlFor="confirmPassword" className="mb-2 block text-sm font-medium">
               Confirmar senha
             </label>
 
             <input
               id="confirmPassword"
               type="password"
-              autoComplete="new-password"
-              placeholder="Repita sua senha"
               value={confirmPassword}
-              onChange={(event) =>
-                setConfirmPassword(event.target.value)
-              }
-              className={inputClass}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              placeholder="Repita sua senha"
+              autoComplete="new-password"
               required
+              className={inputClass}
             />
           </div>
 
-          {/* Aviso de demonstração */}
-          <label className="flex items-start gap-2 text-sm text-slate-600">
+          <label className="flex items-start gap-3 text-sm text-slate-600">
             <input
               type="checkbox"
+              checked={accepted}
+              onChange={(event) => setAccepted(event.target.checked)}
               required
               className="mt-1 accent-emerald-600"
             />
 
             <span>
-              Estou ciente de que esta plataforma é um projeto
-              demonstrativo e não realiza doações reais.
+              Estou ciente de que este é um projeto acadêmico
+              com doações simuladas.
             </span>
           </label>
 
-          {/* Mensagem de validação */}
-          {message && (
+          {error && (
             <div
-              role={isError ? 'alert' : 'status'}
-              className={`rounded-lg p-3 text-sm ${
-                isError
-                  ? 'bg-red-50 text-red-700'
-                  : 'bg-emerald-50 text-emerald-700'
-              }`}
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
             >
-              {message}
+              {error}
             </div>
           )}
 
-          {/* Botão de cadastro */}
           <button
             type="submit"
-            className="w-full cursor-pointer rounded-lg bg-emerald-600 py-3 font-semibold text-white transition hover:bg-emerald-700"
+            disabled={loading}
+            className="w-full rounded-lg bg-emerald-600 py-3 font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Criar minha conta
+            {loading ? 'Criando conta...' : 'Criar conta'}
           </button>
 
         </form>
 
-        {/* Link para login */}
-        <div className="mt-8 border-t border-slate-200 pt-6 text-center">
-
-          <p className="text-sm text-slate-600">
-            Já possui uma conta?
-          </p>
-
-          <Link
-            to="/login"
-            className="mt-2 inline-block font-semibold text-emerald-700 hover:underline"
-          >
+        <p className="mt-6 text-center text-sm text-slate-600">
+          Já possui uma conta?{' '}
+          <Link to="/login" className="font-semibold text-emerald-700">
             Entrar
           </Link>
+        </p>
 
-          <Link
-            to="/"
-            className="mt-4 block text-sm text-slate-500 hover:text-emerald-700"
-          >
+        <div className="mt-4 text-center">
+          <Link to="/" className="text-sm text-slate-500 hover:text-emerald-700">
             Voltar para o início
           </Link>
-
         </div>
 
       </div>
