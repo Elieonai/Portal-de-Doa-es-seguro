@@ -1,74 +1,114 @@
 import { Link } from 'react-router-dom'
+import logo from '../assets/logo-je-solidario.png'
 
 function Home() {
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-white">
 
       {/* Cabeçalho */}
-      <header className="border-b border-slate-200 bg-white">
-        <nav className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
+      <header className="border-b border-brand-100 bg-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4">
 
-          <a href="#" className="text-2xl font-bold text-emerald-700">
-            Portal Solidário
-          </a>
+          <Link to="/" className="flex items-center gap-3">
+            <img
+              src={logo}
+              alt="J&E Solidário"
+              className="h-20 w-auto object-contain"
+            />
+          </Link>
 
-          <div className="flex flex-wrap items-center gap-6">
-            <a href="#" className="text-slate-600 hover:text-emerald-600">
+          <nav className="flex items-center gap-6">
+            <Link
+              to="/"
+              className="font-medium text-brand-900 hover:text-brand-600"
+            >
               Início
-            </a>
+            </Link>
 
-            <a href="#sobre" className="text-slate-600 hover:text-emerald-600">
+            <a
+              href="#sobre"
+              className="font-medium text-brand-900 hover:text-brand-600"
+            >
               Sobre
             </a>
 
             <Link
-  to="/login"
-  className="rounded-lg bg-emerald-600 px-6 py-2 text-white hover:bg-emerald-700"
->
-  Entrar
-</Link>
-          </div>
+              to="/login"
+              className="rounded-lg bg-brand-600 px-6 py-3 font-semibold text-white transition hover:bg-brand-700"
+            >
+              Entrar
+            </Link>
+          </nav>
 
-        </nav>
+        </div>
       </header>
 
       {/* Seção principal */}
       <main>
-        <section className="bg-emerald-50 px-6 py-24 text-center">
+        <section className="bg-gradient-to-br from-brand-50 to-brand-100">
+          <div className="mx-auto grid max-w-7xl items-center gap-12 px-6 py-20 md:grid-cols-2 md:py-28">
 
-          <span className="rounded-full bg-emerald-100 px-4 py-2 text-sm font-semibold text-emerald-700">
-            Solidariedade com segurança
-          </span>
+            <div>
+              <span className="inline-block rounded-full bg-brand-100 px-4 py-2 text-sm font-semibold text-brand-800">
+                Solidariedade com segurança
+              </span>
 
-          <h1 className="mx-auto mt-8 max-w-4xl text-4xl font-bold text-slate-900 md:text-6xl">
-            Pequenas ações,
-            <span className="block text-emerald-600">
-              grandes transformações.
-            </span>
-          </h1>
+              <h1 className="mt-6 text-4xl font-bold leading-tight text-brand-950 md:text-6xl">
+                Pequenas ações,
+                <span className="block text-brand-600">
+                  grandes transformações.
+                </span>
+              </h1>
 
-          <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-slate-600">
-            Conectamos pessoas que desejam ajudar a quem
-            mais precisa, por meio de uma plataforma de
-            doações desenvolvida com foco em segurança,
-            transparência e responsabilidade.
-          </p>
+              <p className="mt-6 max-w-xl text-lg leading-relaxed text-slate-600">
+                O J&E Solidário conecta pessoas que desejam
+                ajudar a quem precisa de apoio, promovendo
+                solidariedade, segurança e transparência.
+              </p>
 
-          <div className="mt-10 flex flex-wrap justify-center gap-4">
+              <div className="mt-8 flex flex-wrap gap-4">
+                <Link
+                  to="/cadastro"
+                  className="rounded-xl bg-brand-600 px-8 py-4 font-semibold text-white shadow-md transition hover:bg-brand-700"
+                >
+                  Quero doar
+                </Link>
 
-            <Link
-  to="/cadastro"
-  className="rounded-xl bg-emerald-600 px-8 py-4 font-semibold text-white transition hover:bg-emerald-700"
->
-  Quero doar
-</Link>
+                <Link
+                  to="/cadastro"
+                  className="rounded-xl border-2 border-brand-600 bg-white px-8 py-4 font-semibold text-brand-700 transition hover:bg-brand-50"
+                >
+                  Preciso de ajuda
+                </Link>
+              </div>
 
-            <Link
-  to="/cadastro"
-  className="rounded-xl border-2 border-emerald-600 px-8 py-4 font-semibold text-emerald-700 transition hover:bg-emerald-100"
->
-  Preciso de ajuda
-</Link>
+              <p className="mt-6 text-sm text-slate-500">
+                Projeto acadêmico • Doações simuladas
+              </p>
+            </div>
+
+            <div className="flex justify-center">
+              <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-xl">
+
+                <img
+                  src={logo}
+                  alt="Logotipo J&E Solidário"
+                  className="mx-auto w-full max-w-xs object-contain"
+                />
+
+                <div className="mt-6 border-t border-brand-100 pt-6 text-center">
+                  <p className="text-xl font-bold text-brand-900">
+                    Doar. Compartilhar. Transformar.
+                  </p>
+
+                  <p className="mt-2 text-sm text-slate-500">
+                    Tecnologia que protege.
+                    Solidariedade que transforma.
+                  </p>
+                </div>
+
+              </div>
+            </div>
 
           </div>
         </section>
@@ -76,70 +116,108 @@ function Home() {
         {/* Como funciona */}
         <section id="sobre" className="mx-auto max-w-7xl px-6 py-20">
 
-          <h2 className="text-center text-3xl font-bold text-slate-900">
-            Como funciona?
-          </h2>
+          <div className="mb-12 text-center">
+            <h2 className="text-3xl font-bold text-brand-950">
+              Como funciona?
+            </h2>
 
-          <p className="mt-3 text-center text-slate-500">
-            A solidariedade começa com uma atitude.
-          </p>
+            <p className="mt-3 text-slate-600">
+              Uma plataforma simples, acessível e segura.
+            </p>
+          </div>
 
-          <div className="mt-12 grid gap-6 md:grid-cols-3">
+          <div className="grid gap-6 md:grid-cols-3">
 
-            <article className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-              <span className="text-3xl font-bold text-emerald-600">
+            <article className="rounded-2xl border border-brand-100 bg-white p-8 shadow-sm">
+              <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-100 text-xl font-bold text-brand-700">
                 01
-              </span>
-              <h3 className="mt-4 text-xl font-bold">
+              </div>
+
+              <h3 className="text-xl font-bold text-brand-900">
                 Cadastre-se
               </h3>
-              <p className="mt-3 text-slate-600">
-                Crie sua conta e escolha seu perfil de acesso.
+
+              <p className="mt-3 leading-relaxed text-slate-600">
+                Crie sua conta como doador ou beneficiário
+                e acesse seu painel personalizado.
               </p>
             </article>
 
-            <article className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-              <span className="text-3xl font-bold text-emerald-600">
+            <article className="rounded-2xl border border-brand-100 bg-white p-8 shadow-sm">
+              <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-xl font-bold text-solidarity-red">
                 02
-              </span>
-              <h3 className="mt-4 text-xl font-bold">
+              </div>
+
+              <h3 className="text-xl font-bold text-brand-900">
                 Faça a diferença
               </h3>
-              <p className="mt-3 text-slate-600">
-                Realize doações simuladas ou solicite ajuda.
+
+              <p className="mt-3 leading-relaxed text-slate-600">
+                Participe de campanhas solidárias ou
+                solicite apoio por meio da plataforma.
               </p>
             </article>
 
-            <article className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-              <span className="text-3xl font-bold text-emerald-600">
+            <article className="rounded-2xl border border-brand-100 bg-white p-8 shadow-sm">
+              <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-100 text-xl font-bold text-brand-700">
                 03
-              </span>
-              <h3 className="mt-4 text-xl font-bold">
-                Segurança
+              </div>
+
+              <h3 className="text-xl font-bold text-brand-900">
+                Segurança e confiança
               </h3>
-              <p className="mt-3 text-slate-600">
-                Uma plataforma com foco na proteção dos
-                dados e no controle de acesso.
+
+              <p className="mt-3 leading-relaxed text-slate-600">
+                Autenticação de usuários, controle de acesso
+                por perfil e proteção das credenciais.
               </p>
             </article>
 
           </div>
         </section>
+
+        {/* Chamada final */}
+        <section className="bg-brand-900 px-6 py-16 text-center text-white">
+
+          <h2 className="text-3xl font-bold">
+            Juntos podemos transformar vidas.
+          </h2>
+
+          <p className="mx-auto mt-4 max-w-xl text-brand-100">
+            Faça parte de uma comunidade que acredita
+            no poder da solidariedade.
+          </p>
+
+          <Link
+            to="/cadastro"
+            className="mt-8 inline-block rounded-xl bg-white px-8 py-4 font-bold text-brand-900 transition hover:bg-brand-100"
+          >
+            Faça parte
+          </Link>
+
+        </section>
       </main>
 
       {/* Rodapé */}
-      <footer className="bg-slate-900 px-6 py-10 text-center text-white">
-        <h2 className="text-xl font-bold">
-          Portal Solidário
-        </h2>
+      <footer className="bg-brand-950 px-6 py-8 text-center">
 
-        <p className="mt-3 text-sm text-slate-400">
+        <p className="text-lg font-bold text-white">
+          J&E Solidário
+        </p>
+
+        <p className="mt-2 text-sm text-brand-200">
           Portal de Doações com Acesso Seguro
         </p>
 
-        <p className="mt-4 text-xs text-slate-400">
-          Projeto acadêmico — Doações simuladas.
+        <p className="mt-4 text-xs text-brand-300">
+          © 2026 J&E Solidário — Projeto acadêmico independente.
         </p>
+
+        <p className="mt-2 text-xs text-brand-300">
+          Ambiente demonstrativo. Nenhuma transação
+          financeira real é realizada.
+        </p>
+
       </footer>
 
     </div>

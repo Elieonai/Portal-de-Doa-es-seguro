@@ -1,8 +1,9 @@
-
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { logoutUser } from '../services/auth'
+import { LayoutDashboard, HandHeart, ClipboardList, PackageCheck, UserRound, ShieldCheck, LogOut } from 'lucide-react'
+import logo from '../assets/logo-je-solidario.png'
 
 type HelpRequest = {
   id: number
@@ -43,12 +44,12 @@ function BeneficiaryDashboard() {
   ])
 
   const menu = [
-    { id: 'overview', label: 'Visão geral' },
-    { id: 'request', label: 'Solicitar ajuda' },
-    { id: 'history', label: 'Minhas solicitações' },
-    { id: 'received', label: 'Ajuda recebida' },
-    { id: 'profile', label: 'Meu perfil' },
-    { id: 'security', label: 'Segurança' },
+    { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
+    { id: 'request', label: 'Solicitar ajuda', icon: HandHeart },
+    { id: 'history', label: 'Minhas solicitações', icon: ClipboardList },
+    { id: 'received', label: 'Ajuda recebida', icon: PackageCheck },
+    { id: 'profile', label: 'Meu perfil', icon: UserRound },
+    { id: 'security', label: 'Segurança', icon: ShieldCheck },
   ]
 
   const pending = requests.filter(
@@ -92,17 +93,21 @@ function BeneficiaryDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 md:flex">
+    <div className="min-h-screen bg-[#E8F4FC] md:flex">
 
       {/* Menu lateral */}
-      <aside className="flex flex-col bg-emerald-950 p-6 text-white md:min-h-screen md:w-64 md:shrink-0">
+      <aside className="flex flex-col bg-[#003366] p-6 text-white md:min-h-screen md:w-64 md:shrink-0">
 
         <div className="mb-10">
-          <h1 className="text-xl font-bold">
-            Portal Solidário
-          </h1>
+          <Link to="/" className="block rounded-xl bg-white p-4">
+            <img
+              src={logo}
+              alt="J&E Solidário"
+              className="mx-auto h-28 w-full object-contain"
+            />
+          </Link>
 
-          <p className="mt-2 text-sm text-emerald-300">
+          <p className="mt-4 text-center text-sm font-medium text-blue-200">
             Área do beneficiário
           </p>
         </div>
@@ -116,12 +121,12 @@ function BeneficiaryDashboard() {
                 setActiveTab(item.id)
                 setMessage('')
               }}
-              className={`w-full rounded-lg px-4 py-3 text-left text-sm transition ${
-                activeTab === item.id
-                  ? 'bg-emerald-700 font-semibold text-white'
-                  : 'text-emerald-100 hover:bg-emerald-900'
-              }`}
+              className={`flex w-full items-center gap-3 rounded-lg px-4 py-3 text-left text-sm transition ${activeTab === item.id
+                  ? 'bg-[#0066CC] font-semibold text-white'
+                  : 'text-blue-100 hover:bg-white/10'
+                }`}
             >
+              <item.icon size={20} className="shrink-0" aria-hidden="true" />
               {item.label}
             </button>
           ))}
@@ -129,9 +134,10 @@ function BeneficiaryDashboard() {
 
         <Link
           to="/login"
-          className="mt-8 block rounded-lg border border-emerald-700 px-4 py-3 text-center text-sm transition hover:bg-emerald-900"
+          className="mt-8 flex items-center justify-center gap-3 rounded-lg border border-blue-400/40 px-4 py-3 text-sm transition hover:bg-white/10"
           onClick={logoutUser}
         >
+          <LogOut size={20} aria-hidden="true" />
           Sair
         </Link>
 
@@ -159,7 +165,7 @@ function BeneficiaryDashboard() {
               </p>
             </div>
 
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 font-bold text-emerald-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 font-bold text-[#0066CC]">
               B
             </div>
 
@@ -174,7 +180,7 @@ function BeneficiaryDashboard() {
             <div className="space-y-8">
 
               <div>
-                <h2 className="text-3xl font-bold text-slate-900">
+                <h2 className="text-3xl font-bold text-[#003366]">
                   Olá, beneficiário!
                 </h2>
 
@@ -191,7 +197,7 @@ function BeneficiaryDashboard() {
                     Total de solicitações
                   </p>
 
-                  <p className="mt-3 text-3xl font-bold text-slate-900">
+                  <p className="mt-3 text-3xl font-bold text-[#003366]">
                     {requests.length}
                   </p>
                 </div>
@@ -219,13 +225,13 @@ function BeneficiaryDashboard() {
               </div>
 
               {/* Banner */}
-              <section className="rounded-2xl bg-emerald-600 p-8 text-white">
+              <section className="rounded-2xl bg-linear-to-r from-[#003366] to-[#0066CC] p-8 text-white shadow-md">
 
                 <h2 className="text-2xl font-bold">
                   Precisa de apoio?
                 </h2>
 
-                <p className="mt-2 text-emerald-100">
+                <p className="mt-2 text-blue-100">
                   Envie uma solicitação de ajuda pelo nosso portal.
                 </p>
 
@@ -235,7 +241,7 @@ function BeneficiaryDashboard() {
                     setActiveTab('request')
                     setMessage('')
                   }}
-                  className="mt-6 rounded-lg bg-white px-6 py-3 font-semibold text-emerald-700 transition hover:bg-emerald-50"
+                  className="mt-6 rounded-lg bg-white px-6 py-3 font-semibold text-[#0066CC] transition hover:bg-blue-50"
                 >
                   Solicitar ajuda
                 </button>
@@ -249,7 +255,7 @@ function BeneficiaryDashboard() {
           {activeTab === 'request' && (
             <section className="max-w-2xl rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
 
-              <h2 className="text-2xl font-bold text-slate-900">
+              <h2 className="text-2xl font-bold text-[#003366]">
                 Nova solicitação
               </h2>
 
@@ -273,7 +279,7 @@ function BeneficiaryDashboard() {
                     onChange={(event) =>
                       setCategory(event.target.value)
                     }
-                    className="w-full rounded-lg border border-slate-300 bg-white p-3 outline-none focus:border-emerald-500"
+                    className="w-full rounded-lg border border-slate-300 bg-white p-3 outline-none focus:border-[#0066CC] focus:ring-2 focus:ring-blue-100"
                   >
                     <option>Cesta básica</option>
                     <option>Material escolar</option>
@@ -302,7 +308,7 @@ function BeneficiaryDashboard() {
                       setDescription(event.target.value)
                     }
                     placeholder="Descreva brevemente o tipo de ajuda necessária..."
-                    className="w-full resize-y rounded-lg border border-slate-300 p-3 outline-none focus:border-emerald-500"
+                    className="w-full resize-y rounded-lg border border-slate-300 p-3 outline-none focus:border-[#0066CC] focus:ring-2 focus:ring-blue-100"
                   />
 
                   <p className="mt-1 text-right text-xs text-slate-500">
@@ -317,7 +323,7 @@ function BeneficiaryDashboard() {
 
                 <button
                   type="submit"
-                  className="w-full rounded-lg bg-emerald-600 py-3 font-semibold text-white transition hover:bg-emerald-700"
+                  className="w-full rounded-lg bg-[#0066CC] py-3 font-semibold text-white transition hover:bg-[#0055AA]"
                 >
                   Enviar solicitação
                 </button>
@@ -339,73 +345,72 @@ function BeneficiaryDashboard() {
           {/* Histórico de solicitações */}
           {(activeTab === 'overview' ||
             activeTab === 'history') && (
-            <section className="mt-8 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+              <section className="mt-8 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
 
-              <h2 className="mb-6 text-xl font-bold text-slate-900">
-                {activeTab === 'overview'
-                  ? 'Solicitações recentes'
-                  : 'Minhas solicitações'}
-              </h2>
+                <h2 className="mb-6 text-xl font-bold text-[#003366]">
+                  {activeTab === 'overview'
+                    ? 'Solicitações recentes'
+                    : 'Minhas solicitações'}
+                </h2>
 
-              <div className="overflow-x-auto">
+                <div className="overflow-x-auto">
 
-                <table className="w-full text-left text-sm">
+                  <table className="w-full text-left text-sm">
 
-                  <thead className="border-b border-slate-200 text-slate-500">
-                    <tr>
-                      <th className="p-3">Tipo de ajuda</th>
-                      <th className="p-3">Descrição</th>
-                      <th className="p-3">Data</th>
-                      <th className="p-3">Status</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {(activeTab === 'overview'
-                      ? requests.slice(0, 5)
-                      : requests
-                    ).map((request) => (
-                      <tr
-                        key={request.id}
-                        className="border-b border-slate-100"
-                      >
-                        <td className="p-3 font-medium text-slate-800">
-                          {request.category}
-                        </td>
-
-                        <td className="max-w-xs break-words p-3 text-slate-600">
-                          {request.description}
-                        </td>
-
-                        <td className="whitespace-nowrap p-3 text-slate-500">
-                          {request.date}
-                        </td>
-
-                        <td className="p-3">
-                          <span
-                            className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${
-                              statusClasses[request.status]
-                            }`}
-                          >
-                            {request.status}
-                          </span>
-                        </td>
+                    <thead className="border-b border-slate-200 text-slate-500">
+                      <tr>
+                        <th className="p-3">Tipo de ajuda</th>
+                        <th className="p-3">Descrição</th>
+                        <th className="p-3">Data</th>
+                        <th className="p-3">Status</th>
                       </tr>
-                    ))}
-                  </tbody>
+                    </thead>
 
-                </table>
+                    <tbody>
+                      {(activeTab === 'overview'
+                        ? requests.slice(0, 5)
+                        : requests
+                      ).map((request) => (
+                        <tr
+                          key={request.id}
+                          className="border-b border-slate-100"
+                        >
+                          <td className="p-3 font-medium text-slate-800">
+                            {request.category}
+                          </td>
 
-              </div>
+                          <td className="max-w-xs break-words p-3 text-slate-600">
+                            {request.description}
+                          </td>
 
-            </section>
-          )}
+                          <td className="whitespace-nowrap p-3 text-slate-500">
+                            {request.date}
+                          </td>
+
+                          <td className="p-3">
+                            <span
+                              className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${statusClasses[request.status]
+                                }`}
+                            >
+                              {request.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+
+                  </table>
+
+                </div>
+
+              </section>
+            )}
 
           {/* Ajuda recebida */}
           {activeTab === 'received' && (
             <section className="rounded-xl border border-slate-200 bg-white p-8">
 
-              <h2 className="text-2xl font-bold text-slate-900">
+              <h2 className="text-2xl font-bold text-[#003366]">
                 Ajuda recebida
               </h2>
 
@@ -455,7 +460,7 @@ function BeneficiaryDashboard() {
           {activeTab === 'profile' && (
             <section className="rounded-xl border border-slate-200 bg-white p-8">
 
-              <h2 className="text-2xl font-bold text-slate-900">
+              <h2 className="text-2xl font-bold text-[#003366]">
                 Meu perfil
               </h2>
 
@@ -483,7 +488,7 @@ function BeneficiaryDashboard() {
           {activeTab === 'security' && (
             <section className="rounded-xl border border-slate-200 bg-white p-8">
 
-              <h2 className="text-2xl font-bold text-slate-900">
+              <h2 className="text-2xl font-bold text-[#003366]">
                 Segurança da conta
               </h2>
 
@@ -496,7 +501,7 @@ function BeneficiaryDashboard() {
           )}
 
           <footer className="mt-10 text-center text-xs text-slate-400">
-            Portal Solidário — Projeto demonstrativo.
+            J&E Solidário — Projeto demonstrativo.
           </footer>
 
         </main>

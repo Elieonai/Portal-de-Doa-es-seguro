@@ -1,8 +1,9 @@
-
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { logoutUser } from '../services/auth'
+import { LayoutDashboard, Users, HandCoins, ClipboardList, Megaphone, ChartNoAxesCombined, ShieldCheck, LogOut } from 'lucide-react'
+import logo from '../assets/logo-je-solidario.png'
 
 type User = {
   id: number
@@ -152,13 +153,13 @@ function AdminDashboard() {
   ])
 
   const menu = [
-    { id: 'overview', label: 'Visão geral' },
-    { id: 'users', label: 'Usuários' },
-    { id: 'donations', label: 'Doações' },
-    { id: 'requests', label: 'Solicitações' },
-    { id: 'campaigns', label: 'Campanhas' },
-    { id: 'reports', label: 'Relatórios' },
-    { id: 'security', label: 'Segurança' },
+    { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
+    { id: 'users', label: 'Usuários', icon: Users },
+    { id: 'donations', label: 'Doações', icon: HandCoins },
+    { id: 'requests', label: 'Solicitações', icon: ClipboardList },
+    { id: 'campaigns', label: 'Campanhas', icon: Megaphone },
+    { id: 'reports', label: 'Relatórios', icon: ChartNoAxesCombined },
+    { id: 'security', label: 'Segurança', icon: ShieldCheck },
   ]
 
   const completedDonations = donations.filter(
@@ -186,7 +187,7 @@ function AdminDashboard() {
     'rounded-xl border border-slate-200 bg-white p-6 shadow-sm'
 
   const inputClass =
-    'w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-emerald-500'
+    'w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100'
 
   function formatCurrency(value: number) {
     return value.toLocaleString('pt-BR', {
@@ -200,12 +201,12 @@ function AdminDashboard() {
       previous.map((user) =>
         user.id === id
           ? {
-              ...user,
-              status:
-                user.status === 'Ativo'
-                  ? 'Bloqueado'
-                  : 'Ativo',
-            }
+            ...user,
+            status:
+              user.status === 'Ativo'
+                ? 'Bloqueado'
+                : 'Ativo',
+          }
           : user
       )
     )
@@ -237,12 +238,12 @@ function AdminDashboard() {
       previous.map((campaign) =>
         campaign.id === id
           ? {
-              ...campaign,
-              status:
-                campaign.status === 'Ativa'
-                  ? 'Inativa'
-                  : 'Ativa',
-            }
+            ...campaign,
+            status:
+              campaign.status === 'Ativa'
+                ? 'Inativa'
+                : 'Ativa',
+          }
           : campaign
       )
     )
@@ -316,17 +317,16 @@ function AdminDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 md:flex">
+    <div className="min-h-screen bg-[#e5f1fa] md:flex">
 
       {/* Menu lateral */}
-      <aside className="flex flex-col bg-emerald-950 p-6 text-white md:min-h-screen md:w-64 md:shrink-0">
+      <aside className="flex flex-col bg-[#00315c] p-6 text-white md:min-h-screen md:w-64 md:shrink-0">
 
         <div className="mb-10">
-          <h1 className="text-xl font-bold">
-            Portal Solidário
-          </h1>
-
-          <p className="mt-2 text-sm text-emerald-300">
+          <Link to="/" className="block rounded-xl bg-white p-4">
+            <img src={logo} alt="J&E Solidário" className="mx-auto h-28 w-full object-contain" />
+          </Link>
+          <p className="mt-4 text-center text-sm font-medium text-blue-200">
             Área administrativa
           </p>
         </div>
@@ -340,24 +340,26 @@ function AdminDashboard() {
                 setActiveTab(item.id)
                 setMessage('')
               }}
-              className={`w-full rounded-lg px-4 py-3 text-left text-sm transition ${
-                activeTab === item.id
-                  ? 'bg-emerald-700 font-semibold text-white'
-                  : 'text-emerald-100 hover:bg-emerald-900'
-              }`}
+              className={`flex w-full items-center gap-3 rounded-lg px-4 py-3 text-left text-sm transition ${activeTab === item.id
+                  ? 'bg-[#0066cc] font-semibold text-white'
+                  : 'text-blue-100 hover:bg-blue-900'
+                }`}
             >
+              <item.icon size={20} aria-hidden="true" />
               {item.label}
             </button>
           ))}
         </nav>
 
         <Link
-  to="/login"
-  onClick={logoutUser}
-  replace
->
-  Sair
-</Link>
+          to="/login"
+          onClick={logoutUser}
+          replace
+          className="mt-8 flex items-center gap-3 rounded-lg px-4 py-3 text-sm text-blue-100 transition hover:bg-blue-900"
+        >
+          <LogOut size={20} aria-hidden="true" />
+          Sair
+        </Link>
 
       </aside>
 
@@ -382,7 +384,7 @@ function AdminDashboard() {
               </p>
             </div>
 
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 font-bold text-emerald-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-700">
               A
             </div>
 
@@ -396,7 +398,7 @@ function AdminDashboard() {
           {activeTab === 'overview' && (
             <>
               <div>
-                <h2 className="text-3xl font-bold text-slate-900">
+                <h2 className="text-3xl font-bold text-[#00315c]">
                   Olá, administrador!
                 </h2>
 
@@ -416,7 +418,7 @@ function AdminDashboard() {
                   {
                     label: 'Total arrecadado',
                     value: formatCurrency(totalRaised),
-                    color: 'text-emerald-600',
+                    color: 'text-blue-700',
                   },
                   {
                     label: 'Solicitações pendentes',
@@ -478,7 +480,7 @@ function AdminDashboard() {
 
                         <div className="h-3 overflow-hidden rounded-full bg-slate-100">
                           <div
-                            className="h-full rounded-full bg-emerald-600"
+                            className="h-full rounded-full bg-[#0066cc]"
                             style={{ width: `${percentage}%` }}
                           />
                         </div>
@@ -546,11 +548,10 @@ function AdminDashboard() {
                           <button
                             type="button"
                             onClick={() => toggleUser(user.id)}
-                            className={`rounded-lg px-3 py-2 text-xs font-semibold ${
-                              user.status === 'Ativo'
+                            className={`rounded-lg px-3 py-2 text-xs font-semibold ${user.status === 'Ativo'
                                 ? 'bg-red-100 text-red-700 hover:bg-red-200'
                                 : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
-                            }`}
+                              }`}
                           >
                             {user.status === 'Ativo'
                               ? 'Bloquear'
@@ -630,93 +631,93 @@ function AdminDashboard() {
           {/* Gerenciamento de solicitações */}
           {(activeTab === 'overview' ||
             activeTab === 'requests') && (
-            <section className={cardClass}>
+              <section className={cardClass}>
 
-              <h2 className="mb-6 text-xl font-bold text-slate-900">
-                {activeTab === 'overview'
-                  ? 'Solicitações pendentes'
-                  : 'Gerenciamento de solicitações'}
-              </h2>
+                <h2 className="mb-6 text-xl font-bold text-slate-900">
+                  {activeTab === 'overview'
+                    ? 'Solicitações pendentes'
+                    : 'Gerenciamento de solicitações'}
+                </h2>
 
-              {activeTab === 'overview' &&
-                pendingRequests.length === 0 && (
-                  <p className="text-sm text-slate-500">
-                    Nenhuma solicitação pendente.
-                  </p>
-                )}
+                {activeTab === 'overview' &&
+                  pendingRequests.length === 0 && (
+                    <p className="text-sm text-slate-500">
+                      Nenhuma solicitação pendente.
+                    </p>
+                  )}
 
-              <div className="space-y-4">
+                <div className="space-y-4">
 
-                {(activeTab === 'overview'
-                  ? pendingRequests
-                  : requests
-                ).map((request) => (
-                  <div
-                    key={request.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 p-4"
-                  >
+                  {(activeTab === 'overview'
+                    ? pendingRequests
+                    : requests
+                  ).map((request) => (
+                    <div
+                      key={request.id}
+                      className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 p-4"
+                    >
 
-                    <div>
-                      <p className="font-semibold text-slate-800">
-                        {request.beneficiary}
-                      </p>
+                      <div>
+                        <p className="font-semibold text-slate-800">
+                          {request.beneficiary}
+                        </p>
 
-                      <p className="mt-1 text-sm text-slate-500">
-                        {request.category}
-                      </p>
+                        <p className="mt-1 text-sm text-slate-500">
+                          {request.category}
+                        </p>
 
-                      <span className={`mt-2 inline-block rounded-full px-3 py-1 text-xs ${statusClass(request.status)}`}>
-                        {request.status}
-                      </span>
-                    </div>
+                        <span className={`mt-2 inline-block rounded-full px-3 py-1 text-xs ${statusClass(request.status)}`}>
+                          {request.status}
+                        </span>
+                      </div>
 
-                    <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap gap-2">
 
-                      {request.status === 'Em análise' && (
-                        <>
+                        {request.status === 'Em análise' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateRequest(request.id, 'Aprovada')
+                              }
+                              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                            >
+                              Aprovar
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateRequest(request.id, 'Recusada')
+                              }
+                              className="rounded-lg bg-red-100 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-200"
+                            >
+                              Recusar
+                            </button>
+                          </>
+                        )}
+
+                        {request.status === 'Aprovada' && (
                           <button
                             type="button"
                             onClick={() =>
-                              updateRequest(request.id, 'Aprovada')
+                              updateRequest(request.id, 'Entregue')
                             }
-                            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
                           >
-                            Aprovar
+                            Confirmar entrega
                           </button>
+                        )}
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateRequest(request.id, 'Recusada')
-                            }
-                            className="rounded-lg bg-red-100 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-200"
-                          >
-                            Recusar
-                          </button>
-                        </>
-                      )}
-
-                      {request.status === 'Aprovada' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateRequest(request.id, 'Entregue')
-                          }
-                          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                        >
-                          Confirmar entrega
-                        </button>
-                      )}
+                      </div>
 
                     </div>
+                  ))}
 
-                  </div>
-                ))}
+                </div>
 
-              </div>
-
-            </section>
-          )}
+              </section>
+            )}
 
           {/* Gerenciamento de campanhas */}
           {activeTab === 'campaigns' && (
@@ -783,7 +784,7 @@ function AdminDashboard() {
 
                     <button
                       type="submit"
-                      className="rounded-lg bg-emerald-600 px-6 py-3 font-semibold text-white hover:bg-emerald-700"
+                      className="rounded-lg bg-[#0066cc] px-6 py-3 font-semibold text-white hover:bg-blue-800"
                     >
                       {editingCampaign !== null
                         ? 'Salvar alterações'
@@ -929,7 +930,7 @@ function AdminDashboard() {
                       {item.label}
                     </p>
 
-                    <p className="mt-2 text-2xl font-bold text-emerald-700">
+                    <p className="mt-2 text-2xl font-bold text-blue-700">
                       {item.value}
                     </p>
                   </div>
@@ -982,7 +983,7 @@ function AdminDashboard() {
           )}
 
           <footer className="mt-10 text-center text-xs text-slate-400">
-            Portal Solidário — Projeto demonstrativo.
+            J&E Solidário — Projeto acadêmico. Dados simulados.
           </footer>
 
         </main>
