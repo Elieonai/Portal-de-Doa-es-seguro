@@ -3,6 +3,7 @@ import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
+import type { RequestHandler } from 'express'
 
 import { prisma } from './config/database.js'
 
@@ -22,7 +23,9 @@ const FRONTEND_URL =
 // MIDDLEWARES DE SEGURANÇA
 // ==========================================
 
-app.use(helmet())
+const helmetMiddleware = helmet as unknown as () => RequestHandler
+
+app.use(helmetMiddleware())
 
 app.use(
     cors({
