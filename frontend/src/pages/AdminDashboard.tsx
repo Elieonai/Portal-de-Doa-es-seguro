@@ -1,156 +1,211 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { logoutUser } from '../services/auth'
-import { LayoutDashboard, Users, HandCoins, ClipboardList, Megaphone, ChartNoAxesCombined, ShieldCheck, LogOut } from 'lucide-react'
+import { LayoutDashboard, Users, HandCoins, ClipboardList, Megaphone, ChartNoAxesCombined, ShieldCheck, LogOut, RefreshCw } from 'lucide-react'
+import { getCampaigns, createCampaign, updateCampaign, updateCampaignStatus, getAllDonations, getAllUsers, updateUserStatus, getAllHelpRequests, updateHelpRequestStatus, getAllAuditLogs } from '../services/api'
+import type { Campaign, CampaignStatus, AdminDonation, AdminUser, UserRole, UserStatus, AuditLog } from '../services/api'
 import logo from '../assets/logo-je-solidario.png'
 
-type User = {
-  id: number
-  name: string
-  email: string
-  role: 'Doador' | 'Beneficiário'
-  status: 'Ativo' | 'Bloqueado'
-}
+const roleLabels: Record<UserRole, string> = { DONOR: 'Doador', BENEFICIARY: 'Beneficiário', ADMIN: 'Administrador' }
+const userStatusLabels: Record<UserStatus, string> = { ACTIVE: 'Ativo', INACTIVE: 'Inativo', BLOCKED: 'Bloqueado' }
 
-type Donation = {
-  id: number
-  donor: string
-  campaign: string
-  amount: number
-  status: 'Concluída' | 'Pendente'
-}
-
-type HelpRequest = {
-  id: number
-  beneficiary: string
+type RequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'DELIVERED'
+type AdminHelpRequest = {
+  id: string
+  beneficiaryId: string
+  beneficiary: { id: string; name: string; email: string }
   category: string
-  status: 'Em análise' | 'Aprovada' | 'Recusada' | 'Entregue'
+  description: string
+  status: RequestStatus
+  createdAt: string
+  updatedAt: string
+}
+const requestLabels: Record<RequestStatus, string> = {
+  PENDING: 'Em análise', APPROVED: 'Aprovada', REJECTED: 'Rejeitada', DELIVERED: 'Entregue',
 }
 
-type Campaign = {
-  id: number
-  name: string
-  goal: number
-  status: 'Ativa' | 'Inativa'
+const campaignLabels: Record<CampaignStatus, string> = { ACTIVE: 'Ativa', COMPLETED: 'Concluída', CANCELLED: 'Cancelada' }
+
+const auditLabels: Record<string, string> = {
+  USER_REGISTERED: 'Cadastro de usuário',
+  USER_STATUS_UPDATED: 'Alteração de status de usuário',
+  ADMIN_CREATED: 'Criação de administrador',
+  ADMIN_PASSWORD_RESET: 'Redefinição de senha administrativa',
+  CAMPAIGN_CREATED: 'Criação de campanha',
+  CAMPAIGN_UPDATED: 'Edição de campanha',
+  CAMPAIGN_STATUS_UPDATED: 'Alteração de status de campanha',
+  DONATION_CREATED: 'Doação registrada',
+  HELP_REQUEST_CREATED: 'Solicitação de ajuda registrada',
+  HELP_REQUEST_STATUS_UPDATED: 'Alteração de status de solicitação',
+}
+
+function auditLabel(action: string) {
+  return auditLabels[action] ?? action
+}
+
+function normalizeSearch(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 }
 
 function AdminDashboard() {
   const [activeTab, setActiveTab] = useState('overview')
   const [campaignName, setCampaignName] = useState('')
   const [campaignGoal, setCampaignGoal] = useState('')
-  const [editingCampaign, setEditingCampaign] = useState<number | null>(null)
+  const [editingCampaign, setEditingCampaign] = useState<string | null>(null)
+  const [campaignDescription, setCampaignDescription] = useState('')
+  const [campaignLoading, setCampaignLoading] = useState(true)
+  const [campaignError, setCampaignError] = useState('')
+  const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
 
-  const [users, setUsers] = useState<User[]>([
-    {
-      id: 1,
-      name: 'Doador 01',
-      email: 'doador01@example.com',
-      role: 'Doador',
-      status: 'Ativo',
-    },
-    {
-      id: 2,
-      name: 'Beneficiário 01',
-      email: 'beneficiario01@example.com',
-      role: 'Beneficiário',
-      status: 'Ativo',
-    },
-    {
-      id: 3,
-      name: 'Doador 02',
-      email: 'doador02@example.com',
-      role: 'Doador',
-      status: 'Ativo',
-    },
-    {
-      id: 4,
-      name: 'Beneficiário 02',
-      email: 'beneficiario02@example.com',
-      role: 'Beneficiário',
-      status: 'Bloqueado',
-    },
-  ])
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [userLoading, setUserLoading] = useState(true)
+  const [userError, setUserError] = useState('')
+  const [userMessage, setUserMessage] = useState('')
+  const [userSaving, setUserSaving] = useState(false)
+  const [userRefresh, setUserRefresh] = useState(0)
 
-  const [donations] = useState<Donation[]>([
-    {
-      id: 1,
-      donor: 'Doador 01',
-      campaign: 'Campanha de alimentos',
-      amount: 1000,
-      status: 'Concluída',
-    },
-    {
-      id: 2,
-      donor: 'Doador 02',
-      campaign: 'Apoio às famílias',
-      amount: 750,
-      status: 'Concluída',
-    },
-    {
-      id: 3,
-      donor: 'Doador 01',
-      campaign: 'Apoio à educação',
-      amount: 450,
-      status: 'Concluída',
-    },
-    {
-      id: 4,
-      donor: 'Doador 02',
-      campaign: 'Campanha de higiene',
-      amount: 250,
-      status: 'Concluída',
-    },
-  ])
+  useEffect(() => {
+    let cancelled = false
+    getAllUsers()
+      .then(data => { if (!cancelled) setUsers(data) })
+      .catch((error: unknown) => {
+        if (!cancelled) setUserError(error instanceof Error ? error.message : 'Erro ao consultar usuários.')
+      })
+      .finally(() => { if (!cancelled) setUserLoading(false) })
+    return () => { cancelled = true }
+  }, [userRefresh])
 
-  const [requests, setRequests] = useState<HelpRequest[]>([
-    {
-      id: 1,
-      beneficiary: 'Beneficiário 01',
-      category: 'Cesta básica',
-      status: 'Em análise',
-    },
-    {
-      id: 2,
-      beneficiary: 'Beneficiário 02',
-      category: 'Material escolar',
-      status: 'Em análise',
-    },
-    {
-      id: 3,
-      beneficiary: 'Beneficiário 01',
-      category: 'Itens de higiene',
-      status: 'Aprovada',
-    },
-  ])
+  function reloadUsers() {
+    setUserLoading(true)
+    setUserError('')
+    setUserMessage('')
+    setUserRefresh(value => value + 1)
+  }
 
-  const [campaigns, setCampaigns] = useState<Campaign[]>([
-    {
-      id: 1,
-      name: 'Campanha de alimentos',
-      goal: 5000,
-      status: 'Ativa',
-    },
-    {
-      id: 2,
-      name: 'Apoio às famílias',
-      goal: 3000,
-      status: 'Ativa',
-    },
-    {
-      id: 3,
-      name: 'Apoio à educação',
-      goal: 2000,
-      status: 'Ativa',
-    },
-    {
-      id: 4,
-      name: 'Campanha de higiene',
-      goal: 1500,
-      status: 'Ativa',
-    },
-  ])
+  const [donations, setDonations] = useState<AdminDonation[]>([])
+  const [donationLoading, setDonationLoading] = useState(true)
+  const [donationError, setDonationError] = useState('')
+  const [donationRefresh, setDonationRefresh] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    getAllDonations()
+      .then(data => { if (!cancelled) setDonations(data) })
+      .catch((error: unknown) => {
+        if (!cancelled) setDonationError(error instanceof Error ? error.message : 'Erro ao consultar doações.')
+      })
+      .finally(() => { if (!cancelled) setDonationLoading(false) })
+    return () => { cancelled = true }
+  }, [donationRefresh])
+
+  function reloadDonations() {
+    setDonationLoading(true)
+    setDonationError('')
+    setDonationRefresh(value => value + 1)
+  }
+
+  function donationLabel(status: string) {
+    return ({ COMPLETED: 'Concluída', PENDING: 'Pendente', CANCELLED: 'Cancelada', FAILED: 'Falhou' } as Record<string, string>)[status] ?? status
+  }
+
+  const [requests, setRequests] = useState<AdminHelpRequest[]>([])
+  const [requestLoading, setRequestLoading] = useState(true)
+  const [requestError, setRequestError] = useState('')
+  const [requestMessage, setRequestMessage] = useState('')
+  const [requestSaving, setRequestSaving] = useState(false)
+  const [requestRefresh, setRequestRefresh] = useState(0)
+  const requestLock = useRef(false)
+
+  useEffect(() => {
+    let cancelled = false
+    getAllHelpRequests()
+      .then(data => { if (!cancelled) setRequests(data) })
+      .catch((error: unknown) => {
+        if (!cancelled) setRequestError(error instanceof Error ? error.message : 'Erro ao consultar solicitações.')
+      })
+      .finally(() => { if (!cancelled) setRequestLoading(false) })
+    return () => { cancelled = true }
+  }, [requestRefresh])
+
+  function reloadRequests() {
+    if (requestLock.current) return
+    setRequestLoading(true)
+    setRequestError('')
+    setRequestMessage('')
+    setRequestRefresh(value => value + 1)
+  }
+
+  const [campaigns, setCampaigns] = useState<Campaign[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    getCampaigns()
+      .then((data) => { if (!cancelled) setCampaigns(data) })
+      .catch((error: unknown) => { if (!cancelled) setCampaignError(error instanceof Error ? error.message : 'Erro ao consultar campanhas.') })
+      .finally(() => { if (!cancelled) setCampaignLoading(false) })
+    return () => { cancelled = true }
+  }, [])
+
+  async function reloadCampaigns() {
+    setCampaignLoading(true)
+    setCampaignError('')
+    try { setCampaigns(await getCampaigns()) }
+    catch (error) { setCampaignError(error instanceof Error ? error.message : 'Erro ao consultar campanhas.') }
+    finally { setCampaignLoading(false) }
+  }
+
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([])
+  const [auditLoading, setAuditLoading] = useState(true)
+  const [auditError, setAuditError] = useState('')
+  const [auditRefresh, setAuditRefresh] = useState(0)
+  const [auditSearch, setAuditSearch] = useState('')
+  const [auditFilter, setAuditFilter] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    getAllAuditLogs(100)
+      .then(data => { if (!cancelled) setAuditLogs(data) })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setAuditLogs([])
+          setAuditError(error instanceof Error ? error.message : 'Erro ao consultar auditoria.')
+        }
+      })
+      .finally(() => { if (!cancelled) setAuditLoading(false) })
+    return () => { cancelled = true }
+  }, [auditRefresh])
+
+  function reloadAuditLogs() {
+    setAuditLoading(true)
+    setAuditError('')
+    setAuditRefresh(value => value + 1)
+  }
+
+  const auditActions = Array.from(new Set(auditLogs.map(log => log.action)))
+    .sort((a, b) => auditLabel(a).localeCompare(auditLabel(b), 'pt-BR'))
+  const filteredAuditLogs = auditLogs.filter(log => {
+    const query = normalizeSearch(auditSearch.trim())
+    const searchable = normalizeSearch([
+      auditLabel(log.action), log.action, log.user?.name, log.user?.email,
+      log.user ? roleLabels[log.user.role] : 'Sem usuário associado',
+      log.details, log.id, new Date(log.createdAt).toLocaleString('pt-BR'),
+    ].join(' '))
+    return (!auditFilter || log.action === auditFilter) && searchable.includes(query)
+  })
+
+  const refreshing = userLoading || donationLoading || requestLoading || campaignLoading || auditLoading
+  const refreshDisabled = refreshing || userSaving || requestSaving || saving
+
+  function reloadAll() {
+    if (refreshDisabled || requestLock.current) return
+    reloadUsers()
+    reloadDonations()
+    reloadRequests()
+    void reloadCampaigns()
+    reloadAuditLogs()
+  }
 
   const menu = [
     { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
@@ -163,24 +218,24 @@ function AdminDashboard() {
   ]
 
   const completedDonations = donations.filter(
-    (donation) => donation.status === 'Concluída'
+    (donation) => donation.status === 'COMPLETED'
   )
 
   const totalRaised = completedDonations.reduce(
-    (sum, donation) => sum + donation.amount,
+    (sum, donation) => sum + Number(donation.amount),
     0
   )
 
   const pendingRequests = requests.filter(
-    (request) => request.status === 'Em análise'
+    (request) => request.status === 'PENDING'
   )
 
   const activeCampaigns = campaigns.filter(
-    (campaign) => campaign.status === 'Ativa'
+    (campaign) => campaign.status === 'ACTIVE'
   )
 
   const activeUsers = users.filter(
-    (user) => user.status === 'Ativo'
+    (user) => user.status === 'ACTIVE'
   )
 
   const cardClass =
@@ -196,104 +251,98 @@ function AdminDashboard() {
     })
   }
 
-  function toggleUser(id: number) {
-    setUsers((previous) =>
-      previous.map((user) =>
-        user.id === id
-          ? {
-            ...user,
-            status:
-              user.status === 'Ativo'
-                ? 'Bloqueado'
-                : 'Ativo',
-          }
-          : user
-      )
-    )
+  async function toggleUser(user: AdminUser) {
+    if (user.role === 'ADMIN' || userSaving || userLoading) return
+    const status: UserStatus = user.status === 'ACTIVE' ? 'BLOCKED' : 'ACTIVE'
+    if (!window.confirm(`${status === 'BLOCKED' ? 'Bloquear' : 'Reativar'} a conta de ${user.name}?`)) return
+    setUserSaving(true)
+    setUserError('')
+    setUserMessage('')
+    try {
+      const response = await updateUserStatus(user.id, status)
+      setUsers(previous => previous.map(item => item.id === user.id ? response.user : item))
+      setUserMessage(response.message)
+      reloadAuditLogs()
+    } catch (error) {
+      setUserError(error instanceof Error ? error.message : 'Erro ao alterar status do usuário.')
+    } finally {
+      setUserSaving(false)
+    }
   }
 
-  function updateRequest(
-    id: number,
-    status: HelpRequest['status']
-  ) {
-    setRequests((previous) =>
-      previous.map((request) => {
-        if (request.id !== id) return request
-
-        const canUpdate =
-          (request.status === 'Em análise' &&
-            (status === 'Aprovada' || status === 'Recusada')) ||
-          (request.status === 'Aprovada' &&
-            status === 'Entregue')
-
-        return canUpdate
-          ? { ...request, status }
-          : request
-      })
-    )
+  async function updateRequest(id: string, status: Exclude<RequestStatus, 'PENDING'>) {
+    if (requestLock.current || requestLoading) return
+    const current = requests.find(item => item.id === id)
+    if (!current) return
+    const allowed = (current.status === 'PENDING' && (status === 'APPROVED' || status === 'REJECTED')) ||
+      (current.status === 'APPROVED' && status === 'DELIVERED')
+    if (!allowed || !window.confirm(`Alterar a solicitação para ${requestLabels[status]}?`)) return
+    requestLock.current = true
+    setRequestSaving(true)
+    setRequestError('')
+    setRequestMessage('')
+    try {
+      await updateHelpRequestStatus(id, status)
+      setRequestMessage('Status da solicitação atualizado com sucesso.')
+      reloadAuditLogs()
+      setRequestLoading(true)
+      setRequestRefresh(value => value + 1)
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : 'Erro ao atualizar solicitação.')
+    } finally {
+      requestLock.current = false
+      setRequestSaving(false)
+    }
   }
 
-  function toggleCampaign(id: number) {
-    setCampaigns((previous) =>
-      previous.map((campaign) =>
-        campaign.id === id
-          ? {
-            ...campaign,
-            status:
-              campaign.status === 'Ativa'
-                ? 'Inativa'
-                : 'Ativa',
-          }
-          : campaign
-      )
-    )
+  async function changeCampaignStatus(id: string, status: CampaignStatus) {
+    setSaving(true)
+    setMessage('')
+    setCampaignError('')
+    try {
+      const { campaign } = await updateCampaignStatus(id, status)
+      setCampaigns(previous => previous.map(item => item.id === id ? campaign : item))
+      setMessage('Status atualizado com sucesso!')
+      reloadAuditLogs()
+    } catch (error) {
+      setCampaignError(error instanceof Error ? error.message : 'Erro ao alterar status.')
+    } finally { setSaving(false) }
   }
 
-  function handleCampaign(event: FormEvent<HTMLFormElement>) {
+  async function handleCampaign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-
-    const goal = Number(campaignGoal)
     const name = campaignName.trim()
-
-    if (!name || !Number.isFinite(goal) || goal <= 0) {
-      setMessage('Preencha os dados corretamente.')
+    const description = campaignDescription.trim()
+    const goal = campaignGoal.trim()
+    setMessage('')
+    setCampaignError('')
+    if (name.length < 3 || name.length > 120 || description.length < 10 || description.length > 2000 || !/^\d{1,10}(\.\d{1,2})?$/.test(goal) || Number(goal) <= 0) {
+      setCampaignError('Informe nome, descrição e meta válidos.')
       return
     }
-
-    if (editingCampaign !== null) {
-      setCampaigns((previous) =>
-        previous.map((campaign) =>
-          campaign.id === editingCampaign
-            ? { ...campaign, name, goal }
-            : campaign
-        )
-      )
-
-      setMessage('Campanha atualizada com sucesso!')
-    } else {
-      setCampaigns((previous) => [
-        ...previous,
-        {
-          id: Date.now(),
-          name,
-          goal,
-          status: 'Ativa',
-        },
-      ])
-
-      setMessage('Campanha criada com sucesso!')
-    }
-
-    setCampaignName('')
-    setCampaignGoal('')
-    setEditingCampaign(null)
+    setSaving(true)
+    try {
+      const data = { name, description, goal }
+      const response = editingCampaign === null ? await createCampaign(data) : await updateCampaign(editingCampaign, data)
+      setCampaigns(previous => editingCampaign === null ? [response.campaign, ...previous] : previous.map(item => item.id === editingCampaign ? response.campaign : item))
+      setMessage(response.message)
+      reloadAuditLogs()
+      setCampaignName('')
+      setCampaignDescription('')
+      setCampaignGoal('')
+      setEditingCampaign(null)
+    } catch (error) {
+      setCampaignError(error instanceof Error ? error.message : 'Erro ao salvar campanha.')
+    } finally { setSaving(false) }
   }
 
   function editCampaign(campaign: Campaign) {
     setEditingCampaign(campaign.id)
     setCampaignName(campaign.name)
-    setCampaignGoal(String(campaign.goal))
+    setCampaignDescription(campaign.description)
+    setCampaignGoal(campaign.goal)
     setMessage('')
+    setCampaignError('')
   }
 
   function statusClass(status: string) {
@@ -304,7 +353,7 @@ function AdminDashboard() {
     }
 
     if (
-      ['Bloqueado', 'Inativa', 'Recusada'].includes(status)
+      ['Bloqueado', 'Inativo', 'Inativa', 'Rejeitada', 'Cancelada'].includes(status)
     ) {
       return 'bg-red-100 text-red-700'
     }
@@ -341,8 +390,8 @@ function AdminDashboard() {
                 setMessage('')
               }}
               className={`flex w-full items-center gap-3 rounded-lg px-4 py-3 text-left text-sm transition ${activeTab === item.id
-                  ? 'bg-[#0066cc] font-semibold text-white'
-                  : 'text-blue-100 hover:bg-blue-900'
+                ? 'bg-brand-600 font-semibold text-white'
+                : 'text-blue-100 hover:bg-blue-900'
                 }`}
             >
               <item.icon size={20} aria-hidden="true" />
@@ -372,7 +421,12 @@ function AdminDashboard() {
             Painel administrativo
           </h2>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <button type="button" onClick={reloadAll} disabled={refreshDisabled}
+              className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-[#0066cc] transition hover:bg-blue-50 disabled:opacity-50">
+              <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
+              {refreshing ? 'Atualizando...' : 'Atualizar dados'}
+            </button>
 
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-slate-800">
@@ -380,7 +434,7 @@ function AdminDashboard() {
               </p>
 
               <p className="text-xs text-slate-500">
-                Conta demonstrativa
+                Acesso administrativo
               </p>
             </div>
 
@@ -394,6 +448,33 @@ function AdminDashboard() {
 
         <main className="mx-auto max-w-7xl space-y-8 p-6 lg:p-10">
 
+          {['overview', 'donations', 'reports'].includes(activeTab) && (donationLoading || donationError) && (
+            <div className="space-y-2">
+              {donationLoading && <p role="status">Carregando doações...</p>}
+              {donationError && <p role="alert" className="rounded-lg bg-red-100 p-3 text-red-700">{donationError}</p>}
+            </div>
+          )}
+
+          {['overview', 'users', 'reports'].includes(activeTab) && (userLoading || userError || userMessage) && (
+            <div className="space-y-2">
+              {userLoading && <p role="status">Carregando usuários...</p>}
+              {userError && <p role="alert" className="rounded-lg bg-red-100 p-3 text-red-700">{userError}</p>}
+              {userMessage && <p role="status" className="rounded-lg bg-emerald-100 p-3 text-emerald-700">{userMessage}</p>}
+            </div>
+          )}
+
+          {['overview', 'requests', 'reports'].includes(activeTab) && (requestLoading || requestError || requestMessage) && (
+            <div className="space-y-2">
+              {requestLoading && <p role="status">Carregando solicitações...</p>}
+              {requestError && <p role="alert" className="rounded-lg bg-red-100 p-3 text-red-700">{requestError}</p>}
+              {requestMessage && <p role="status" className="rounded-lg bg-emerald-100 p-3 text-emerald-700">{requestMessage}</p>}
+            </div>
+          )}
+
+          {activeTab !== 'campaigns' && campaignError && (
+            <p role="alert" className="rounded-lg bg-red-100 p-3 text-red-700">{campaignError}</p>
+          )}
+
           {/* Visão geral */}
           {activeTab === 'overview' && (
             <>
@@ -403,7 +484,7 @@ function AdminDashboard() {
                 </h2>
 
                 <p className="mt-2 text-slate-500">
-                  Gerencie e acompanhe as atividades da plataforma.
+                  Usuários, campanhas, doações e solicitações integrados ao banco de dados.
                 </p>
               </div>
 
@@ -411,23 +492,33 @@ function AdminDashboard() {
 
                 {[
                   {
-                    label: 'Total de usuários',
-                    value: users.length,
+                    label: 'Total de usuários ',
+                    value: userLoading ? 'Carregando...' : userError ? 'Indisponível' : users.length,
                     color: 'text-slate-900',
                   },
                   {
                     label: 'Total arrecadado',
-                    value: formatCurrency(totalRaised),
+                    value: donationLoading ? 'Carregando...' : donationError ? 'Indisponível' : formatCurrency(totalRaised),
                     color: 'text-blue-700',
                   },
                   {
+                    label: 'Total de doações',
+                    value: donationLoading ? 'Carregando...' : donationError ? 'Indisponível' : donations.length,
+                    color: 'text-blue-700',
+                  },
+                  {
+                    label: 'Doações concluídas',
+                    value: donationLoading ? 'Carregando...' : donationError ? 'Indisponível' : completedDonations.length,
+                    color: 'text-emerald-600',
+                  },
+                  {
                     label: 'Solicitações pendentes',
-                    value: pendingRequests.length,
+                    value: requestLoading ? 'Carregando...' : requestError ? 'Indisponível' : pendingRequests.length,
                     color: 'text-amber-600',
                   },
                   {
                     label: 'Campanhas ativas',
-                    value: activeCampaigns.length,
+                    value: campaignLoading ? 'Carregando...' : campaignError ? 'Indisponível' : activeCampaigns.length,
                     color: 'text-emerald-600',
                   },
                 ].map((item) => (
@@ -448,17 +539,19 @@ function AdminDashboard() {
               <section className={cardClass}>
 
                 <h2 className="mb-6 text-xl font-bold text-slate-900">
-                  Doações por campanha
+                  Doações simuladas por campanha
                 </h2>
+                {!donationLoading && !donationError && completedDonations.length === 0 && <p>Nenhuma doação concluída.</p>}
 
                 <div className="space-y-6">
 
-                  {Array.from(
-                    new Set(completedDonations.map((d) => d.campaign))
-                  ).map((name) => {
+                  {!donationLoading && !donationError && Array.from(
+                    new Set(completedDonations.map((d) => d.campaignId))
+                  ).map((campaignId) => {
+                    const name = completedDonations.find(d => d.campaignId === campaignId)?.campaign.name ?? campaignId
                     const raised = completedDonations
-                      .filter((donation) => donation.campaign === name)
-                      .reduce((sum, donation) => sum + donation.amount, 0)
+                      .filter((donation) => donation.campaignId === campaignId)
+                      .reduce((sum, donation) => sum + Number(donation.amount), 0)
 
                     const percentage =
                       totalRaised > 0
@@ -466,7 +559,7 @@ function AdminDashboard() {
                         : 0
 
                     return (
-                      <div key={name}>
+                      <div key={campaignId}>
 
                         <div className="mb-2 flex justify-between gap-3 text-sm">
                           <span className="font-medium text-slate-700">
@@ -505,8 +598,9 @@ function AdminDashboard() {
               </h2>
 
               <p className="mb-6 mt-2 text-slate-500">
-                Consulte e gerencie as contas cadastradas.
+                Gerencie as contas cadastradas no banco de dados. Contas administrativas são protegidas.
               </p>
+              {!userLoading && !userError && users.length === 0 && <p>Nenhum usuário cadastrado.</p>}
 
               <div className="overflow-x-auto">
 
@@ -523,7 +617,7 @@ function AdminDashboard() {
                   </thead>
 
                   <tbody>
-                    {users.map((user) => (
+                    {!userLoading && users.map((user) => (
                       <tr key={user.id} className="border-b border-slate-100">
 
                         <td className="p-3 font-medium">
@@ -535,28 +629,30 @@ function AdminDashboard() {
                         </td>
 
                         <td className="p-3">
-                          {user.role}
+                          {roleLabels[user.role]}
                         </td>
 
                         <td className="p-3">
-                          <span className={`rounded-full px-3 py-1 text-xs ${statusClass(user.status)}`}>
-                            {user.status}
+                          <span className={`rounded-full px-3 py-1 text-xs ${statusClass(userStatusLabels[user.status])}`}>
+                            {userStatusLabels[user.status]}
                           </span>
                         </td>
 
                         <td className="p-3">
-                          <button
-                            type="button"
-                            onClick={() => toggleUser(user.id)}
-                            className={`rounded-lg px-3 py-2 text-xs font-semibold ${user.status === 'Ativo'
+                          {user.role === 'ADMIN' ? (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500"><ShieldCheck size={16} /> Protegido</span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={userSaving || userLoading}
+                              onClick={() => toggleUser(user)}
+                              className={`rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-50 ${user.status === 'ACTIVE'
                                 ? 'bg-red-100 text-red-700 hover:bg-red-200'
-                                : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'
-                              }`}
-                          >
-                            {user.status === 'Ativo'
-                              ? 'Bloquear'
-                              : 'Desbloquear'}
-                          </button>
+                                : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'}`}
+                            >
+                              {user.status === 'ACTIVE' ? 'Bloquear' : user.status === 'INACTIVE' ? 'Reativar' : 'Desbloquear'}
+                            </button>
+                          )}
                         </td>
 
                       </tr>
@@ -579,8 +675,9 @@ function AdminDashboard() {
               </h2>
 
               <p className="mb-6 mt-2 text-slate-500">
-                Acompanhe as contribuições registradas.
+                Acompanhe as contribuições simuladas registradas no banco de dados.
               </p>
+              {!donationLoading && !donationError && donations.length === 0 && <p>Nenhuma doação registrada.</p>}
 
               <div className="overflow-x-auto">
 
@@ -590,30 +687,33 @@ function AdminDashboard() {
                     <tr>
                       <th className="p-3">Doador</th>
                       <th className="p-3">Campanha</th>
+                      <th className="p-3">Data</th>
                       <th className="p-3">Valor</th>
                       <th className="p-3">Status</th>
                     </tr>
                   </thead>
 
                   <tbody>
-                    {donations.map((donation) => (
+                    {!donationLoading && !donationError && donations.map((donation) => (
                       <tr key={donation.id} className="border-b border-slate-100">
 
                         <td className="p-3 font-medium">
-                          {donation.donor}
+                          {donation.donor.name}
+                          <p className="text-xs text-slate-500">{donation.donor.email}</p>
                         </td>
 
                         <td className="p-3">
-                          {donation.campaign}
+                          {donation.campaign.name}
                         </td>
 
+                        <td className="p-3">{new Date(donation.createdAt).toLocaleDateString('pt-BR')}</td>
                         <td className="p-3 font-semibold">
-                          {formatCurrency(donation.amount)}
+                          {formatCurrency(Number(donation.amount))}
                         </td>
 
                         <td className="p-3">
-                          <span className={`rounded-full px-3 py-1 text-xs ${statusClass(donation.status)}`}>
-                            {donation.status}
+                          <span className={`rounded-full px-3 py-1 text-xs ${statusClass(donationLabel(donation.status))}`}>
+                            {donationLabel(donation.status)}
                           </span>
                         </td>
 
@@ -639,16 +739,16 @@ function AdminDashboard() {
                     : 'Gerenciamento de solicitações'}
                 </h2>
 
-                {activeTab === 'overview' &&
-                  pendingRequests.length === 0 && (
+                {!requestLoading && !requestError &&
+                  (activeTab === 'overview' ? pendingRequests : requests).length === 0 && (
                     <p className="text-sm text-slate-500">
-                      Nenhuma solicitação pendente.
+                      {activeTab === 'overview' ? 'Nenhuma solicitação pendente.' : 'Nenhuma solicitação cadastrada.'}
                     </p>
                   )}
 
                 <div className="space-y-4">
 
-                  {(activeTab === 'overview'
+                  {!requestLoading && !requestError && (activeTab === 'overview'
                     ? pendingRequests
                     : requests
                   ).map((request) => (
@@ -659,26 +759,30 @@ function AdminDashboard() {
 
                       <div>
                         <p className="font-semibold text-slate-800">
-                          {request.beneficiary}
+                          {request.beneficiary.name}
                         </p>
 
                         <p className="mt-1 text-sm text-slate-500">
                           {request.category}
                         </p>
+                        <p className="text-xs text-slate-500">{request.beneficiary.email}</p>
+                        <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">{request.description}</p>
+                        <p className="mt-1 text-xs text-slate-500">{new Date(request.createdAt).toLocaleDateString('pt-BR')}</p>
 
-                        <span className={`mt-2 inline-block rounded-full px-3 py-1 text-xs ${statusClass(request.status)}`}>
-                          {request.status}
+                        <span className={`mt-2 inline-block rounded-full px-3 py-1 text-xs ${statusClass(requestLabels[request.status])}`}>
+                          {requestLabels[request.status]}
                         </span>
                       </div>
 
                       <div className="flex flex-wrap gap-2">
 
-                        {request.status === 'Em análise' && (
+                        {request.status === 'PENDING' && (
                           <>
                             <button
                               type="button"
+                              disabled={requestSaving || requestLoading}
                               onClick={() =>
-                                updateRequest(request.id, 'Aprovada')
+                                updateRequest(request.id, 'APPROVED')
                               }
                               className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                             >
@@ -687,21 +791,23 @@ function AdminDashboard() {
 
                             <button
                               type="button"
+                              disabled={requestSaving || requestLoading}
                               onClick={() =>
-                                updateRequest(request.id, 'Recusada')
+                                updateRequest(request.id, 'REJECTED')
                               }
                               className="rounded-lg bg-red-100 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-200"
                             >
-                              Recusar
+                              Rejeitar
                             </button>
                           </>
                         )}
 
-                        {request.status === 'Aprovada' && (
+                        {request.status === 'APPROVED' && (
                           <button
                             type="button"
+                            disabled={requestSaving || requestLoading}
                             onClick={() =>
-                              updateRequest(request.id, 'Entregue')
+                              updateRequest(request.id, 'DELIVERED')
                             }
                             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
                           >
@@ -747,7 +853,8 @@ function AdminDashboard() {
                       id="campaignName"
                       type="text"
                       required
-                      maxLength={100}
+                      minLength={3}
+                      maxLength={120}
                       value={campaignName}
                       onChange={(event) =>
                         setCampaignName(event.target.value)
@@ -755,6 +862,11 @@ function AdminDashboard() {
                       placeholder="Ex.: Campanha de inverno"
                       className={inputClass}
                     />
+                  </div>
+
+                  <div>
+                    <label htmlFor="campaignDescription" className="mb-2 block text-sm font-medium">Descrição</label>
+                    <textarea id="campaignDescription" required minLength={10} maxLength={2000} rows={4} value={campaignDescription} onChange={event => setCampaignDescription(event.target.value)} className={inputClass} />
                   </div>
 
                   <div>
@@ -768,7 +880,8 @@ function AdminDashboard() {
                     <input
                       id="campaignGoal"
                       type="number"
-                      min="1"
+                      min="0.01"
+                      max="9999999999.99"
                       step="0.01"
                       required
                       value={campaignGoal}
@@ -784,6 +897,7 @@ function AdminDashboard() {
 
                     <button
                       type="submit"
+                      disabled={saving || campaignLoading}
                       className="rounded-lg bg-[#0066cc] px-6 py-3 font-semibold text-white hover:bg-blue-800"
                     >
                       {editingCampaign !== null
@@ -798,6 +912,7 @@ function AdminDashboard() {
                           setEditingCampaign(null)
                           setCampaignName('')
                           setCampaignGoal('')
+                          setCampaignDescription('')
                           setMessage('')
                         }}
                         className="rounded-lg bg-slate-100 px-6 py-3 text-slate-700"
@@ -808,6 +923,7 @@ function AdminDashboard() {
 
                   </div>
 
+                  {campaignError && <p role="alert" className="rounded-lg bg-red-100 p-3 text-sm text-red-700">{campaignError}</p>}
                   {message && (
                     <p
                       role="status"
@@ -826,6 +942,8 @@ function AdminDashboard() {
                 <h2 className="mb-6 text-xl font-bold text-slate-900">
                   Campanhas cadastradas
                 </h2>
+                {campaignLoading && <p role="status">Carregando campanhas...</p>}
+                {!campaignLoading && !campaignError && campaigns.length === 0 && <p>Nenhuma campanha cadastrada.</p>}
 
                 <div className="grid gap-4 sm:grid-cols-2">
 
@@ -839,33 +957,31 @@ function AdminDashboard() {
                         {campaign.name}
                       </h3>
 
+                      <p className="mt-2 text-sm text-slate-500">{campaign.description}</p>
                       <p className="mt-2 text-sm text-slate-500">
-                        Meta: {formatCurrency(campaign.goal)}
+                        Meta: {formatCurrency(Number(campaign.goal))}
                       </p>
 
-                      <span className={`mt-3 inline-block rounded-full px-3 py-1 text-xs ${statusClass(campaign.status)}`}>
-                        {campaign.status}
+                      <span className={`mt-3 inline-block rounded-full px-3 py-1 text-xs ${statusClass(campaignLabels[campaign.status])}`}>
+                        {campaignLabels[campaign.status]}
                       </span>
 
                       <div className="mt-4 flex flex-wrap gap-2">
 
                         <button
                           type="button"
+                          disabled={saving || campaignLoading}
                           onClick={() => editCampaign(campaign)}
                           className="rounded-lg bg-slate-100 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200"
                         >
                           Editar
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => toggleCampaign(campaign.id)}
-                          className="rounded-lg bg-emerald-100 px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-200"
-                        >
-                          {campaign.status === 'Ativa'
-                            ? 'Desativar'
-                            : 'Ativar'}
-                        </button>
+                        {(['ACTIVE', 'COMPLETED', 'CANCELLED'] as const).filter(status => status !== campaign.status).map(status => (
+                          <button key={status} type="button" disabled={saving || campaignLoading} onClick={() => changeCampaignStatus(campaign.id, status)} className="rounded-lg bg-blue-100 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-200">
+                            {status === 'ACTIVE' ? 'Ativar' : status === 'COMPLETED' ? 'Concluir' : 'Cancelar campanha'}
+                          </button>
+                        ))}
 
                       </div>
 
@@ -887,7 +1003,7 @@ function AdminDashboard() {
               </h2>
 
               <p className="mb-6 mt-2 text-slate-500">
-                Resumo dos resultados demonstrativos.
+                Usuários, doações e solicitações consultados no banco de dados.
               </p>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -895,30 +1011,34 @@ function AdminDashboard() {
                 {[
                   {
                     label: 'Usuários ativos',
-                    value: activeUsers.length,
+                    value: userLoading ? 'Carregando...' : userError ? 'Indisponível' : activeUsers.length,
                   },
                   {
                     label: 'Usuários bloqueados',
-                    value: users.length - activeUsers.length,
+                    value: userLoading ? 'Carregando...' : userError ? 'Indisponível' : users.filter(user => user.status === 'BLOCKED').length,
+                  },
+                  {
+                    label: 'Usuários inativos',
+                    value: userLoading ? 'Carregando...' : userError ? 'Indisponível' : users.filter(user => user.status === 'INACTIVE').length,
                   },
                   {
                     label: 'Total arrecadado',
-                    value: formatCurrency(totalRaised),
+                    value: donationLoading ? 'Carregando...' : donationError ? 'Indisponível' : formatCurrency(totalRaised),
                   },
                   {
                     label: 'Doações concluídas',
-                    value: completedDonations.length,
+                    value: donationLoading ? 'Carregando...' : donationError ? 'Indisponível' : completedDonations.length,
                   },
                   {
                     label: 'Solicitações aprovadas',
-                    value: requests.filter(
-                      (request) => request.status === 'Aprovada'
+                    value: requestLoading ? 'Carregando...' : requestError ? 'Indisponível' : requests.filter(
+                      (request) => request.status === 'APPROVED'
                     ).length,
                   },
                   {
                     label: 'Benefícios entregues',
-                    value: requests.filter(
-                      (request) => request.status === 'Entregue'
+                    value: requestLoading ? 'Carregando...' : requestError ? 'Indisponível' : requests.filter(
+                      (request) => request.status === 'DELIVERED'
                     ).length,
                   },
                 ].map((item) => (
@@ -941,49 +1061,106 @@ function AdminDashboard() {
             </section>
           )}
 
-          {/* Segurança */}
+          {/* Segurança e auditoria */}
           {activeTab === 'security' && (
-            <section className={cardClass}>
-
-              <h2 className="text-2xl font-bold text-slate-900">
-                Segurança da plataforma
-              </h2>
-
-              <p className="mt-2 text-slate-500">
-                Recursos de proteção e monitoramento.
-              </p>
-
-              <div className="mt-6 space-y-3">
-
-                {[
-                  'Autenticação de usuários',
-                  'Controle de acesso por perfil (RBAC)',
-                  'Armazenamento seguro de senhas',
-                  'Proteção de rotas administrativas',
-                  'Registro de atividades e auditoria',
-                  'Gerenciamento de sessões',
-                ].map((item) => (
-                  <div
-                    key={item}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-4"
-                  >
-                    <span className="text-sm font-medium text-slate-700">
-                      {item}
-                    </span>
-
-                    <span className="rounded-full bg-amber-100 px-3 py-1 text-xs text-amber-700">
-                      A implementar
-                    </span>
-                  </div>
-                ))}
-
+            <>
+              <div>
+                <h2 className="text-3xl font-bold text-[#00315c]">Segurança e Auditoria</h2>
+                <p className="mt-2 text-slate-500">Monitoramento e rastreabilidade das operações registradas na plataforma.</p>
               </div>
 
-            </section>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <div className={cardClass}>
+                  <ClipboardList size={24} className="mb-3 text-[#0066cc]" aria-hidden="true" />
+                  <p className="text-sm text-slate-500">Registros carregados</p>
+                  <p className="mt-2 text-2xl font-bold text-[#00315c]">{auditLoading ? 'Carregando...' : auditError ? 'Indisponível' : auditLogs.length}</p>
+                  <p className="mt-1 text-xs text-slate-500">Até 100 registros mais recentes</p>
+                </div>
+                <div className={cardClass}>
+                  <ShieldCheck size={24} className="mb-3 text-emerald-600" aria-hidden="true" />
+                  <p className="text-sm text-slate-500">Controle de acesso</p>
+                  <p className="mt-2 text-xl font-bold text-emerald-700">Restrito a administradores</p>
+                  <p className="mt-1 text-xs text-slate-500">Consulta protegida por autenticação e RBAC</p>
+                </div>
+              </div>
+
+              <section className={cardClass}>
+                <h2 className="text-xl font-bold text-slate-900">Histórico de auditoria</h2>
+                <p className="mt-2 text-sm text-slate-500">Consulte as operações registradas no banco de dados. Histórico somente para leitura.</p>
+                <div className="my-6 grid gap-4 md:grid-cols-2">
+                  <div>
+                    <label htmlFor="auditSearch" className="mb-2 block text-sm font-medium text-slate-700">Buscar registros</label>
+                    <input id="auditSearch" type="search" value={auditSearch} onChange={event => setAuditSearch(event.target.value)} placeholder="Operação, responsável ou detalhes" className={inputClass} />
+                  </div>
+                  <div>
+                    <label htmlFor="auditFilter" className="mb-2 block text-sm font-medium text-slate-700">Tipo de operação</label>
+                    <select id="auditFilter" value={auditFilter} onChange={event => setAuditFilter(event.target.value)} className={inputClass}>
+                      <option value="">Todas as operações</option>
+                      {auditActions.map(action => <option key={action} value={action}>{auditLabel(action)}</option>)}
+                    </select>
+                  </div>
+                </div>
+                {auditLoading && <p role="status" className="text-sm text-slate-500">Carregando registros de auditoria...</p>}
+                {auditError && <p role="alert" className="rounded-lg bg-red-100 p-3 text-sm text-red-700">{auditError}</p>}
+                {!auditLoading && !auditError && (
+                  <>
+                    <p role="status" className="mb-4 text-sm text-slate-500">{filteredAuditLogs.length} de {auditLogs.length} registros carregados</p>
+                    {filteredAuditLogs.length === 0 ? (
+                      <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">Nenhum registro encontrado.</p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead className="border-b border-slate-200 text-slate-500">
+                            <tr>
+                              <th scope="col" className="p-3">Operação</th>
+                              <th scope="col" className="p-3">Responsável</th>
+                              <th scope="col" className="p-3">Data e horário</th>
+                              <th scope="col" className="p-3">Detalhes</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredAuditLogs.map(log => (
+                              <tr key={log.id} className="border-b border-slate-100 align-top">
+                                <td className="p-3 font-medium text-[#00315c]">{auditLabel(log.action)}</td>
+                                <td className="p-3">
+                                  {log.user?.name ?? 'Sem usuário associado'}
+                                  {log.user && <p className="mt-1 text-xs text-slate-500">{roleLabels[log.user.role]}</p>}
+                                </td>
+                                <td className="whitespace-nowrap p-3 text-slate-600">{new Date(log.createdAt).toLocaleString('pt-BR')}</td>
+                                <td className="p-3 text-slate-600">
+                                  <details>
+                                    <summary className="cursor-pointer font-medium text-[#0066cc]">Ver detalhes</summary>
+                                    <p className="mt-2 max-w-xs whitespace-pre-wrap break-all text-xs">{log.details ?? 'Sem detalhes adicionais.'}</p>
+                                    <p className="mt-2 max-w-xs break-all text-xs text-slate-500">ID: {log.id}</p>
+                                  </details>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+
+              <section className={cardClass}>
+                <h2 className="mb-4 text-xl font-bold text-slate-900">Controles de segurança implementados</h2>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {['Autenticação JWT', 'Controle de acesso por perfil (RBAC)', 'Hash de senhas com bcrypt', 'Proteção de rotas administrativas', 'Registro de operações de auditoria', 'Verificação de contas ativas'].map(item => (
+                    <div key={item} className="flex items-center gap-3 rounded-lg border border-slate-200 p-4 text-sm text-slate-700">
+                      <ShieldCheck size={20} className="shrink-0 text-emerald-600" aria-hidden="true" />
+                      {item}
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-4 text-xs text-slate-500">O histórico apresenta os eventos registrados pela aplicação, não todos os acessos ou tentativas de login.</p>
+              </section>
+            </>
           )}
 
           <footer className="mt-10 text-center text-xs text-slate-400">
-            J&E Solidário — Projeto acadêmico. Dados simulados.
+            J&E Solidário — Projeto acadêmico. Usuários, campanhas, doações, solicitações e auditoria persistidos no banco de dados.
           </footer>
 
         </main>

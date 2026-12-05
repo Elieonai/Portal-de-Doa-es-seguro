@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -8,48 +8,91 @@ import {
   UserRound,
   ShieldCheck,
   LogOut,
+  RefreshCw,
 } from 'lucide-react'
 import { logoutUser } from '../services/auth'
+import { createDonation, getMyDonations } from '../services/api'
+import type { Donation } from '../services/api'
 import logo from '../assets/logo-je-solidario.png'
 
 
-type Donation = {
-  id: number
-  campaign: string
-  amount: number
-  date: string
-  status: 'Concluída' | 'Pendente'
+type Campaign = {
+  id: string
+  name: string
+  status: string
 }
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api'
 
 function DonorDashboard() {
   const [activeTab, setActiveTab] = useState('overview')
-  const [campaign, setCampaign] = useState('Campanha de alimentos')
+  const [campaign, setCampaign] = useState('')
+  const [campaigns, setCampaigns] = useState<Campaign[]>([])
+  const [loadingCampaigns, setLoadingCampaigns] = useState(true)
+  const [campaignError, setCampaignError] = useState('')
+  const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadCampaigns() {
+      setLoadingCampaigns(true)
+      setCampaignError('')
+      try {
+        const token = sessionStorage.getItem('token')
+        if (!token) throw new Error('Sessão indisponível. Entre novamente.')
+        const response = await fetch(`${API_URL}/campaigns`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.error || 'Não foi possível consultar as campanhas.')
+        const list = Array.isArray(data) ? data : data.campaigns ?? data.value
+        if (!Array.isArray(list)) throw new Error('Resposta inesperada da API.')
+        if (controller.signal.aborted) return
+        const activeCampaigns: Campaign[] = list.filter((item: Campaign) => item.status === 'ACTIVE')
+        setCampaigns(activeCampaigns)
+        setCampaign((previous) => activeCampaigns.some((item) => item.id === previous) ? previous : '')
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setCampaignError(error instanceof Error ? error.message : 'Falha ao carregar campanhas.')
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoadingCampaigns(false)
+      }
+    }
+
+    void loadCampaigns()
+    return () => controller.abort()
+  }, [activeTab, refresh])
   const [amount, setAmount] = useState('')
   const [message, setMessage] = useState('')
 
-  const [donations, setDonations] = useState<Donation[]>([
-    {
-      id: 1,
-      campaign: 'Campanha de alimentos',
-      amount: 100,
-      date: '20/11/2026',
-      status: 'Concluída',
-    },
-    {
-      id: 2,
-      campaign: 'Apoio às famílias',
-      amount: 150,
-      date: '22/11/2026',
-      status: 'Concluída',
-    },
-    {
-      id: 3,
-      campaign: 'Campanha solidária',
-      amount: 100,
-      date: '25/11/2026',
-      status: 'Pendente',
-    },
-  ])
+  const [donations, setDonations] = useState<Donation[]>([])
+  const [loadingDonations, setLoadingDonations] = useState(true)
+  const [donationError, setDonationError] = useState('')
+  const [historyRefresh, setHistoryRefresh] = useState(0)
+  const [submitting, setSubmitting] = useState(false)
+  const [success, setSuccess] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    async function loadDonations() {
+      setLoadingDonations(true)
+      setDonationError('')
+      try {
+        const data = await getMyDonations()
+        if (!Array.isArray(data)) throw new Error('Resposta inesperada da API.')
+        if (active) setDonations(data)
+      } catch (error) {
+        if (active) setDonationError(error instanceof Error ? error.message : 'Falha ao consultar doações.')
+      } finally {
+        if (active) setLoadingDonations(false)
+      }
+    }
+    void loadDonations()
+    return () => { active = false }
+  }, [historyRefresh])
 
   const menu = [
     { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
@@ -60,13 +103,23 @@ function DonorDashboard() {
   ]
 
   const completed = donations.filter(
-    (donation) => donation.status === 'Concluída'
+    (donation) => donation.status === 'COMPLETED'
   )
 
   const total = completed.reduce(
-    (sum, donation) => sum + donation.amount,
+    (sum, donation) => sum + Math.round(Number(donation.amount) * 100),
     0
   )
+
+  const refreshing = loadingCampaigns || loadingDonations
+
+  function refreshData() {
+    if (refreshing || submitting) return
+    setLoadingCampaigns(true)
+    setLoadingDonations(true)
+    setRefresh((previous) => previous + 1)
+    setHistoryRefresh((previous) => previous + 1)
+  }
 
   function formatCurrency(value: number) {
     return value.toLocaleString('pt-BR', {
@@ -75,27 +128,34 @@ function DonorDashboard() {
     })
   }
 
-  function handleDonation(event: FormEvent<HTMLFormElement>) {
+  async function handleDonation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-
-    const value = Number(amount)
-
-    if (!Number.isFinite(value) || value < 1) {
-      setMessage('Informe um valor válido para a doação.')
+    if (submitting) return
+    setSuccess(false)
+    setMessage('')
+    const selectedCampaign = campaigns.find((item) => item.id === campaign)
+    if (loadingCampaigns || campaignError || !selectedCampaign) {
+      setMessage('Selecione uma campanha ativa.')
       return
     }
-
-    const newDonation: Donation = {
-      id: Date.now(),
-      campaign,
-      amount: value,
-      date: new Date().toLocaleDateString('pt-BR'),
-      status: 'Concluída',
+    const value = Number(amount)
+    if (!Number.isFinite(value) || value < 1 || value > 9999999999.99 || !/^\d+(\.\d{1,2})?$/.test(String(value))) {
+      setMessage('Informe um valor válido, com até duas casas decimais.')
+      return
     }
-
-    setDonations((previous) => [newDonation, ...previous])
-    setAmount('')
-    setMessage('Doação simulada realizada com sucesso!')
+    setSubmitting(true)
+    try {
+      const response = await createDonation({ campaignId: selectedCampaign.id, amount: value })
+      setDonations((previous) => [response.donation, ...previous.filter((item) => item.id !== response.donation.id)])
+      setAmount('')
+      setSuccess(true)
+      setMessage('Doação simulada realizada com sucesso!')
+      setHistoryRefresh((previous) => previous + 1)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível registrar a doação.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -130,6 +190,7 @@ function DonorDashboard() {
               type="button"
               aria-pressed={activeTab === item.id}
               onClick={() => {
+                if (item.id === 'donate' && activeTab !== 'donate') setLoadingCampaigns(true)
                 setActiveTab(item.id)
                 setMessage('')
               }}
@@ -164,7 +225,7 @@ function DonorDashboard() {
       <div className="min-w-0 flex-1">
 
         {/* Cabeçalho */}
-        <header className="flex items-center justify-between border-b border-blue-100 bg-white px-6 py-5 shadow-sm">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-blue-100 bg-white px-6 py-5 shadow-sm">
 
           <div>
             <h2 className="font-semibold text-[#003366]">
@@ -177,6 +238,16 @@ function DonorDashboard() {
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={refreshData}
+              disabled={refreshing || submitting}
+              aria-busy={refreshing}
+              className="flex cursor-pointer items-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-[#0066CC] shadow-sm transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
+              {refreshing ? 'Atualizando...' : 'Atualizar dados'}
+            </button>
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-[#003366]">
                 Doador
@@ -195,6 +266,13 @@ function DonorDashboard() {
         </header>
 
         <main className="mx-auto max-w-7xl p-6 lg:p-10">
+          {campaignError && activeTab !== 'donate' && (
+            <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{campaignError}</p>
+          )}
+          {donationError && activeTab !== 'overview' && activeTab !== 'history' && (
+            <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{donationError}</p>
+          )}
+
 
           {/* Visão geral */}
           {activeTab === 'overview' && (
@@ -219,7 +297,7 @@ function DonorDashboard() {
                   </p>
 
                   <p className="mt-3 text-3xl font-bold text-[#0066CC]">
-                    {formatCurrency(total)}
+                    {loadingDonations || donationError ? '—' : formatCurrency(total / 100)}
                   </p>
 
                   <p className="mt-2 text-xs text-slate-400">
@@ -233,7 +311,7 @@ function DonorDashboard() {
                   </p>
 
                   <p className="mt-3 text-3xl font-bold text-[#003366]">
-                    {donations.length}
+                    {loadingDonations || donationError ? '—' : donations.length}
                   </p>
 
                   <p className="mt-2 text-xs text-slate-400">
@@ -247,7 +325,7 @@ function DonorDashboard() {
                   </p>
 
                   <p className="mt-3 text-3xl font-bold text-emerald-600">
-                    {completed.length}
+                    {loadingDonations || donationError ? '—' : completed.length}
                   </p>
 
                   <p className="mt-2 text-xs text-slate-400">
@@ -274,7 +352,7 @@ function DonorDashboard() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveTab('donate')}
+                  onClick={() => { setLoadingCampaigns(true); setMessage(''); setActiveTab('donate') }}
                   className="mt-6 cursor-pointer rounded-lg bg-white px-6 py-3 font-semibold text-[#0066CC] transition hover:bg-blue-50"
                 >
                   Realizar doação
@@ -312,17 +390,24 @@ function DonorDashboard() {
 
                   <select
                     id="campaign"
+                    required
+                    disabled={submitting || loadingCampaigns || !!campaignError || campaigns.length === 0}
                     value={campaign}
                     onChange={(event) =>
                       setCampaign(event.target.value)
                     }
                     className="w-full rounded-lg border border-slate-300 bg-white p-3 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   >
-                    <option>Campanha de alimentos</option>
-                    <option>Apoio às famílias</option>
-                    <option>Campanha solidária</option>
-                    <option>Apoio à educação</option>
+                    <option value="">{loadingCampaigns ? 'Carregando campanhas...' : 'Selecione uma campanha'}</option>
+                    {campaigns.map((item) => (
+                      <option key={item.id} value={item.id}>{item.name}</option>
+                    ))}
                   </select>
+                  {campaignError && <p role="alert" className="mt-2 text-sm text-red-700">{campaignError}</p>}
+                  {!loadingCampaigns && !campaignError && campaigns.length === 0 && (
+                    <p className="mt-2 text-sm text-slate-500">Nenhuma campanha ativa disponível.</p>
+                  )}
+
                 </div>
 
                 <div>
@@ -335,6 +420,8 @@ function DonorDashboard() {
 
                   <input
                     id="amount"
+                    disabled={submitting}
+                    max="9999999999.99"
                     type="number"
                     min="1"
                     step="0.01"
@@ -359,15 +446,16 @@ function DonorDashboard() {
 
                 <button
                   type="submit"
-                  className="w-full cursor-pointer rounded-lg bg-[#0066CC] py-3 font-semibold text-white shadow-sm transition hover:bg-[#0052A3]"
+                  disabled={submitting || loadingCampaigns || !!campaignError || !campaigns.some((item) => item.id === campaign)}
+                  className="w-full cursor-pointer rounded-lg bg-[#0066CC] py-3 font-semibold text-white shadow-sm transition hover:bg-[#0052A3] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Confirmar doação simulada
+                  {submitting ? 'Registrando doação...' : 'Confirmar doação simulada'}
                 </button>
 
                 {message && (
                   <p
                     role="status"
-                    className={`rounded-lg border p-4 text-sm ${message === 'Doação simulada realizada com sucesso!'
+                    className={`rounded-lg border p-4 text-sm ${success
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                       : 'border-red-200 bg-red-50 text-red-700'
                       }`}
@@ -392,6 +480,9 @@ function DonorDashboard() {
                     : 'Minhas doações'}
                 </h2>
 
+                {loadingDonations && <p role="status" className="mb-4 text-sm text-slate-500">Carregando doações...</p>}
+                {donationError && <p role="alert" className="mb-4 text-sm text-red-700">{donationError}</p>}
+                {!loadingDonations && !donationError && donations.length === 0 && <p className="mb-4 text-sm text-slate-500">Nenhuma doação registrada.</p>}
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
 
@@ -405,34 +496,34 @@ function DonorDashboard() {
                     </thead>
 
                     <tbody>
-                      {(activeTab === 'overview'
+                      {(!loadingDonations && !donationError ? (activeTab === 'overview'
                         ? donations.slice(0, 5)
-                        : donations
+                        : donations) : []
                       ).map((donation) => (
                         <tr
                           key={donation.id}
                           className="border-b border-slate-100 transition hover:bg-blue-50/50"
                         >
                           <td className="p-3 font-medium text-slate-800">
-                            {donation.campaign}
+                            {donation.campaign.name}
                           </td>
 
                           <td className="p-3 text-slate-500">
-                            {donation.date}
+                            {new Date(donation.createdAt).toLocaleDateString('pt-BR')}
                           </td>
 
                           <td className="p-3 font-semibold text-[#003366]">
-                            {formatCurrency(donation.amount)}
+                            {formatCurrency(Number(donation.amount))}
                           </td>
 
                           <td className="p-3">
                             <span
-                              className={`inline-block rounded-full px-3 py-1 text-xs font-medium ${donation.status === 'Concluída'
+                              className={`inline-block rounded-full px-3 py-1 text-xs font-medium ${donation.status === 'COMPLETED'
                                 ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-amber-100 text-amber-700'
+                                : donation.status === 'CANCELLED' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'
                                 }`}
                             >
-                              {donation.status}
+                              {donation.status === 'COMPLETED' ? 'Concluída' : donation.status === 'CANCELLED' ? 'Cancelada' : 'Pendente'}
                             </span>
                           </td>
                         </tr>

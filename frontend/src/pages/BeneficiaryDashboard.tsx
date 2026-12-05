@@ -1,47 +1,58 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { logoutUser } from '../services/auth'
-import { LayoutDashboard, HandHeart, ClipboardList, PackageCheck, UserRound, ShieldCheck, LogOut } from 'lucide-react'
+import { LayoutDashboard, HandHeart, ClipboardList, PackageCheck, UserRound, ShieldCheck, LogOut, RefreshCw } from 'lucide-react'
 import logo from '../assets/logo-je-solidario.png'
 
-type HelpRequest = {
-  id: number
-  category: string
-  description: string
-  date: string
-  status: 'Em análise' | 'Aprovada' | 'Recusada' | 'Entregue'
+import { createHelpRequest, getMyHelpRequests } from '../services/api'
+import type { HelpRequest, HelpRequestCategory } from '../services/api'
+
+const statusLabels = {
+  PENDING: 'Em análise',
+  APPROVED: 'Aprovada',
+  REJECTED: 'Rejeitada',
+  DELIVERED: 'Entregue',
+}
+
+function formatDate(value: string) {
+  return new Date(value).toLocaleDateString('pt-BR')
 }
 
 function BeneficiaryDashboard() {
   const [activeTab, setActiveTab] = useState('overview')
-  const [category, setCategory] = useState('Cesta básica')
+  const [category, setCategory] = useState<HelpRequestCategory>('Cesta básica')
   const [description, setDescription] = useState('')
   const [message, setMessage] = useState('')
 
-  const [requests, setRequests] = useState<HelpRequest[]>([
-    {
-      id: 1,
-      category: 'Cesta básica',
-      description: 'Auxílio com alimentação familiar.',
-      date: '20/11/2026',
-      status: 'Aprovada',
-    },
-    {
-      id: 2,
-      category: 'Material escolar',
-      description: 'Auxílio com materiais escolares.',
-      date: '23/11/2026',
-      status: 'Em análise',
-    },
-    {
-      id: 3,
-      category: 'Itens de higiene',
-      description: 'Auxílio com produtos de higiene.',
-      date: '25/11/2026',
-      status: 'Aprovada',
-    },
-  ])
+  const [requests, setRequests] = useState<HelpRequest[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [formError, setFormError] = useState(false)
+  const submitLock = useRef(false)
+  const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    getMyHelpRequests()
+      .then((data) => {
+        if (!cancelled) setRequests(data)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Erro ao consultar solicitações.')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [refresh])
+
+  function refreshRequests() {
+    setLoading(true)
+    setLoadError('')
+    setRefresh((value) => value + 1)
+  }
 
   const menu = [
     { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
@@ -53,43 +64,50 @@ function BeneficiaryDashboard() {
   ]
 
   const pending = requests.filter(
-    (request) => request.status === 'Em análise'
+    (request) => request.status === 'PENDING'
   )
 
   const approved = requests.filter(
-    (request) => request.status === 'Aprovada'
+    (request) => request.status === 'APPROVED'
   )
 
   const received = requests.filter(
-    (request) => request.status === 'Entregue'
+    (request) => request.status === 'DELIVERED'
   )
 
   const statusClasses = {
-    'Em análise': 'bg-amber-100 text-amber-700',
-    Aprovada: 'bg-emerald-100 text-emerald-700',
-    Recusada: 'bg-red-100 text-red-700',
-    Entregue: 'bg-blue-100 text-blue-700',
+    PENDING: 'bg-amber-100 text-amber-700',
+    APPROVED: 'bg-emerald-100 text-emerald-700',
+    REJECTED: 'bg-red-100 text-red-700',
+    DELIVERED: 'bg-blue-100 text-blue-700',
   }
 
-  function handleRequest(event: FormEvent<HTMLFormElement>) {
+  async function handleRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-
-    if (description.trim().length < 10) {
-      setMessage('Descreva sua necessidade com pelo menos 10 caracteres.')
+    if (submitLock.current || loading) return
+    setMessage('')
+    setFormError(false)
+    const text = description.trim()
+    if (text.length < 10 || text.length > 500) {
+      setFormError(true)
+      setMessage('Descreva sua necessidade com 10 a 500 caracteres.')
       return
     }
-
-    const newRequest: HelpRequest = {
-      id: Date.now(),
-      category,
-      description: description.trim(),
-      date: new Date().toLocaleDateString('pt-BR'),
-      status: 'Em análise',
+    submitLock.current = true
+    setSubmitting(true)
+    try {
+      const response = await createHelpRequest({ category, description: text })
+      setRequests((previous) => [response.helpRequest, ...previous.filter((item) => item.id !== response.helpRequest.id)])
+      setDescription('')
+      setMessage(response.message)
+      refreshRequests()
+    } catch (error: unknown) {
+      setFormError(true)
+      setMessage(error instanceof Error ? error.message : 'Erro ao registrar solicitação.')
+    } finally {
+      submitLock.current = false
+      setSubmitting(false)
     }
-
-    setRequests((previous) => [newRequest, ...previous])
-    setDescription('')
-    setMessage('Solicitação simulada registrada com sucesso!')
   }
 
   return (
@@ -122,8 +140,8 @@ function BeneficiaryDashboard() {
                 setMessage('')
               }}
               className={`flex w-full items-center gap-3 rounded-lg px-4 py-3 text-left text-sm transition ${activeTab === item.id
-                  ? 'bg-[#0066CC] font-semibold text-white'
-                  : 'text-blue-100 hover:bg-white/10'
+                ? 'bg-[#0066CC] font-semibold text-white'
+                : 'text-blue-100 hover:bg-white/10'
                 }`}
             >
               <item.icon size={20} className="shrink-0" aria-hidden="true" />
@@ -147,7 +165,7 @@ function BeneficiaryDashboard() {
       <div className="min-w-0 flex-1">
 
         {/* Cabeçalho */}
-        <header className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-5">
 
           <h2 className="font-semibold text-slate-800">
             Painel do beneficiário
@@ -155,13 +173,24 @@ function BeneficiaryDashboard() {
 
           <div className="flex items-center gap-3">
 
+            <button
+              type="button"
+              onClick={refreshRequests}
+              disabled={loading || submitting}
+              aria-busy={loading}
+              className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-[#0066CC] transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw size={16} className={loading ? 'motion-safe:animate-spin' : ''} aria-hidden="true" />
+              {loading ? 'Atualizando...' : 'Atualizar dados'}
+            </button>
+
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-slate-800">
                 Beneficiário
               </p>
 
               <p className="text-xs text-slate-500">
-                Conta demonstrativa
+                Projeto acadêmico
               </p>
             </div>
 
@@ -174,6 +203,13 @@ function BeneficiaryDashboard() {
         </header>
 
         <main className="mx-auto max-w-7xl p-6 lg:p-10">
+
+          {(loading || loadError) && (
+            <div className="mb-5 space-y-3">
+              {loading && <p role="status" className="text-sm text-slate-600">Consultando solicitações...</p>}
+              {loadError && <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-700">{loadError} Os dados exibidos podem estar desatualizados.</p>}
+            </div>
+          )}
 
           {/* Visão geral */}
           {activeTab === 'overview' && (
@@ -198,7 +234,7 @@ function BeneficiaryDashboard() {
                   </p>
 
                   <p className="mt-3 text-3xl font-bold text-[#003366]">
-                    {requests.length}
+                    {loading || loadError ? '—' : requests.length}
                   </p>
                 </div>
 
@@ -208,7 +244,7 @@ function BeneficiaryDashboard() {
                   </p>
 
                   <p className="mt-3 text-3xl font-bold text-amber-600">
-                    {pending.length}
+                    {loading || loadError ? '—' : pending.length}
                   </p>
                 </div>
 
@@ -218,7 +254,7 @@ function BeneficiaryDashboard() {
                   </p>
 
                   <p className="mt-3 text-3xl font-bold text-emerald-600">
-                    {approved.length}
+                    {loading || loadError ? '—' : approved.length}
                   </p>
                 </div>
 
@@ -276,8 +312,9 @@ function BeneficiaryDashboard() {
                   <select
                     id="category"
                     value={category}
+                    disabled={submitting}
                     onChange={(event) =>
-                      setCategory(event.target.value)
+                      setCategory(event.target.value as HelpRequestCategory)
                     }
                     className="w-full rounded-lg border border-slate-300 bg-white p-3 outline-none focus:border-[#0066CC] focus:ring-2 focus:ring-blue-100"
                   >
@@ -304,6 +341,7 @@ function BeneficiaryDashboard() {
                     minLength={10}
                     maxLength={500}
                     value={description}
+                    disabled={submitting}
                     onChange={(event) =>
                       setDescription(event.target.value)
                     }
@@ -317,21 +355,22 @@ function BeneficiaryDashboard() {
                 </div>
 
                 <div className="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">
-                  Esta solicitação é demonstrativa. Não informe
+                  Esta solicitação será registrada no banco para fins acadêmicos. Não informe
                   dados pessoais reais ou informações sensíveis.
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full rounded-lg bg-[#0066CC] py-3 font-semibold text-white transition hover:bg-[#0055AA]"
+                  disabled={submitting || loading}
+                  className="w-full rounded-lg bg-[#0066CC] py-3 font-semibold text-white transition hover:bg-[#0055AA] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Enviar solicitação
+                  {submitting ? 'Enviando...' : 'Enviar solicitação'}
                 </button>
 
                 {message && (
                   <p
                     role="status"
-                    className="rounded-lg bg-slate-100 p-4 text-sm text-slate-700"
+                    className={`rounded-lg p-4 text-sm ${formError ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}
                   >
                     {message}
                   </p>
@@ -367,6 +406,9 @@ function BeneficiaryDashboard() {
                     </thead>
 
                     <tbody>
+                      {!loading && !loadError && requests.length === 0 && (
+                        <tr><td colSpan={4} className="p-6 text-center text-slate-500">Nenhuma solicitação cadastrada.</td></tr>
+                      )}
                       {(activeTab === 'overview'
                         ? requests.slice(0, 5)
                         : requests
@@ -384,7 +426,7 @@ function BeneficiaryDashboard() {
                           </td>
 
                           <td className="whitespace-nowrap p-3 text-slate-500">
-                            {request.date}
+                            {formatDate(request.createdAt)}
                           </td>
 
                           <td className="p-3">
@@ -392,7 +434,7 @@ function BeneficiaryDashboard() {
                               className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${statusClasses[request.status]
                                 }`}
                             >
-                              {request.status}
+                              {statusLabels[request.status]}
                             </span>
                           </td>
                         </tr>
@@ -418,7 +460,9 @@ function BeneficiaryDashboard() {
                 Consulte os benefícios que já foram entregues.
               </p>
 
-              {received.length === 0 ? (
+              {loading || loadError ? (
+                <p className="mt-6 text-slate-500">Aguardando consulta válida das ajudas recebidas.</p>
+              ) : received.length === 0 ? (
                 <div className="mt-8 rounded-xl border-2 border-dashed border-slate-200 p-10 text-center">
 
                   <p className="font-semibold text-slate-700">
@@ -442,7 +486,7 @@ function BeneficiaryDashboard() {
                       </p>
 
                       <p className="mt-1 text-sm text-slate-500">
-                        Solicitação: {request.date}
+                        Solicitação: {formatDate(request.createdAt)}
                       </p>
 
                       <span className="mt-3 inline-block rounded-full bg-blue-100 px-3 py-1 text-xs text-blue-700">
@@ -493,15 +537,14 @@ function BeneficiaryDashboard() {
               </h2>
 
               <p className="mt-4 text-slate-600">
-                O gerenciamento de senhas, sessões e controle de
-                acesso será implementado na etapa de autenticação.
+                O acesso às solicitações é protegido por autenticação e permissões de perfil. A alteração de senha pelo painel ainda não está disponível.
               </p>
 
             </section>
           )}
 
           <footer className="mt-10 text-center text-xs text-slate-400">
-            J&E Solidário — Projeto demonstrativo.
+            J&E Solidário — Projeto acadêmico. Solicitações persistidas no banco de dados.
           </footer>
 
         </main>
