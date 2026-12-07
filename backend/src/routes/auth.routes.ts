@@ -1,5 +1,9 @@
 import { Router } from 'express'
-import { register, login } from '../controllers/auth.controller.js'
+import {
+  register,
+  login,
+  updateProfile,
+} from '../controllers/auth.controller.js'
 import { authenticate } from '../middlewares/auth.middleware.js'
 import { authorize } from '../middlewares/role.middleware.js'
 
@@ -18,6 +22,14 @@ router.get('/me', authenticate, (_req, res) => {
     user: res.locals.user,
   })
 })
+
+// Atualização do próprio perfil
+router.patch(
+  '/profile',
+  authenticate,
+  authorize('DONOR', 'BENEFICIARY'),
+  updateProfile
+)
 
 // Acesso exclusivo do doador
 router.get(

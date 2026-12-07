@@ -513,3 +513,32 @@ export async function getAllAuditLogs(
     }
   )
 }
+
+// ==========================================
+// ATUALIZAÇÃO DO PRÓPRIO PERFIL
+// ==========================================
+
+export interface UpdateProfileData {
+  name: string
+  email: string
+  currentPassword: string
+}
+
+export interface ProfileResponse {
+  message: string
+  user: User & {
+    status: UserStatus
+    updatedAt: string
+  }
+}
+
+export function updateProfile(data: UpdateProfileData) {
+  return request<ProfileResponse>(
+    '/auth/profile',
+    {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(data),
+    }
+  )
+}

@@ -11,7 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { logoutUser } from '../services/auth'
-import { createDonation, getMyDonations, getAuthenticatedUser } from '../services/api'
+import { createDonation, getMyDonations, getAuthenticatedUser, updateProfile } from '../services/api'
 import type { Donation, User } from '../services/api'
 import logo from '../assets/logo-je-solidario.png'
 
@@ -34,6 +34,61 @@ function DonorDashboard() {
   const [user, setUser] = useState<User | null>(null)
   const [loadingProfile, setLoadingProfile] = useState(true)
   const [profileError, setProfileError] = useState('')
+  const [editingProfile, setEditingProfile] = useState(false)
+  const [profileName, setProfileName] = useState('')
+  const [profileEmail, setProfileEmail] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [profileFeedback, setProfileFeedback] = useState('')
+  const [profileSaved, setProfileSaved] = useState(false)
+
+  function cancelProfileEdit() {
+    setEditingProfile(false)
+    setCurrentPassword('')
+    setProfileFeedback('')
+    setProfileSaved(false)
+  }
+
+  function startProfileEdit() {
+    if (!user || loadingProfile || savingProfile) return
+    setProfileName(user.name)
+    setProfileEmail(user.email)
+    setCurrentPassword('')
+    setProfileFeedback('')
+    setProfileSaved(false)
+    setEditingProfile(true)
+  }
+
+  async function handleProfileUpdate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (savingProfile || !user || loadingProfile) return
+    setProfileFeedback('')
+    setProfileSaved(false)
+    if (profileName.trim().length < 3 || !currentPassword || new TextEncoder().encode(currentPassword).length > 72) {
+      setProfileFeedback('Confira o nome e a senha atual.')
+      return
+    }
+    setSavingProfile(true)
+    const token = sessionStorage.getItem('token')
+    try {
+      const response = await updateProfile({
+        name: profileName.trim(),
+        email: profileEmail.trim().toLowerCase(),
+        currentPassword,
+      })
+      if (sessionStorage.getItem('token') !== token) return
+      setUser(response.user)
+      sessionStorage.setItem('user', JSON.stringify(response.user))
+      setEditingProfile(false)
+      setProfileSaved(true)
+      setProfileFeedback(response.message)
+    } catch (error) {
+      setProfileFeedback(error instanceof Error ? error.message : 'Não foi possível atualizar o perfil.')
+    } finally {
+      setCurrentPassword('')
+      setSavingProfile(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -145,7 +200,7 @@ function DonorDashboard() {
   const refreshing = loadingCampaigns || loadingDonations || loadingProfile
 
   function refreshData() {
-    if (refreshing || submitting) return
+    if (refreshing || submitting || savingProfile || editingProfile) return
     setLoadingCampaigns(true)
     setLoadingDonations(true)
     setRefresh((previous) => previous + 1)
@@ -220,8 +275,10 @@ function DonorDashboard() {
               key={item.id}
               type="button"
               aria-pressed={activeTab === item.id}
+              disabled={savingProfile}
               onClick={() => {
                 if (item.id === 'donate' && activeTab !== 'donate') setLoadingCampaigns(true)
+                if (item.id !== 'profile' && activeTab === 'profile') cancelProfileEdit()
                 setActiveTab(item.id)
                 setMessage('')
               }}
@@ -272,7 +329,7 @@ function DonorDashboard() {
             <button
               type="button"
               onClick={refreshData}
-              disabled={refreshing || submitting}
+              disabled={refreshing || submitting || savingProfile || editingProfile}
               aria-busy={refreshing}
               className="flex cursor-pointer items-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-[#0066CC] shadow-sm transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -597,6 +654,48 @@ function DonorDashboard() {
                     <p><strong>E-mail:</strong> {user.email}</p>
                     <p><strong>Perfil:</strong> Doador</p>
                   </div>
+                  {!editingProfile && (
+                    <button type="button" onClick={startProfileEdit}
+                      className="mt-6 rounded-lg bg-[#0066CC] px-6 py-3 font-semibold text-white transition hover:bg-[#0052A3]">
+                      Editar perfil
+                    </button>
+                  )}
+                  {editingProfile && (
+                    <form onSubmit={handleProfileUpdate} className="mt-6 max-w-xl space-y-5">
+                      <h3 className="text-lg font-semibold text-[#003366]">Editar dados cadastrais</h3>
+                      <div>
+                        <label htmlFor="profileName" className="mb-2 block font-medium text-slate-700">Nome completo</label>
+                        <input id="profileName" autoComplete="name" required minLength={3} maxLength={100}
+                          value={profileName} disabled={savingProfile} onChange={(event) => setProfileName(event.target.value)}
+                          className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                      </div>
+                      <div>
+                        <label htmlFor="profileEmail" className="mb-2 block font-medium text-slate-700">E-mail</label>
+                        <input id="profileEmail" type="email" autoComplete="email" required maxLength={254}
+                          value={profileEmail} disabled={savingProfile} onChange={(event) => setProfileEmail(event.target.value)}
+                          className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                        <p className="mt-2 text-xs text-slate-500">Se alterar o e-mail, utilize o novo endereço no próximo login.</p>
+                      </div>
+                      <div>
+                        <label htmlFor="currentPassword" className="mb-2 block font-medium text-slate-700">Senha atual</label>
+                        <input id="currentPassword" type="password" autoComplete="current-password" required maxLength={72}
+                          value={currentPassword} disabled={savingProfile} onChange={(event) => setCurrentPassword(event.target.value)}
+                          className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                      </div>
+                      <p className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-slate-600">Por segurança, confirme sua senha atual. Cinco tentativas incorretas podem bloquear a edição por 15 minutos.</p>
+                      <div className="flex flex-wrap gap-3">
+                        <button type="submit" disabled={savingProfile} className="rounded-lg bg-[#0066CC] px-6 py-3 font-semibold text-white hover:bg-[#0052A3] disabled:opacity-50">
+                          {savingProfile ? 'Salvando...' : 'Salvar alterações'}
+                        </button>
+                        <button type="button" disabled={savingProfile} onClick={cancelProfileEdit} className="rounded-lg border border-slate-300 px-6 py-3 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancelar</button>
+                      </div>
+                    </form>
+                  )}
+                  {profileFeedback && (
+                    <p role={profileSaved ? 'status' : 'alert'} className={`mt-4 rounded-lg border p-4 text-sm ${profileSaved ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'}`}>
+                      {profileFeedback}
+                    </p>
+                  )}
                 </>
               )}
 

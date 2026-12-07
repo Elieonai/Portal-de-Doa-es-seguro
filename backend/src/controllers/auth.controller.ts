@@ -4,8 +4,12 @@ import bcrypt from 'bcryptjs'
 import { z } from 'zod'
 import { prisma } from '../config/database.js'
 import jwt from 'jsonwebtoken'
+import { verifyProfilePassword } from '../utils/profileRateLimit.js'
 
-// Validação dos dados de cadastro
+// ==========================================
+// VALIDAÇÃO DOS DADOS DE CADASTRO
+// ==========================================
+
 const registerSchema = z.object({
   name: z.string().trim().min(3).max(100),
 
@@ -22,7 +26,34 @@ const registerSchema = z.object({
   role: z.enum(['DONOR', 'BENEFICIARY']),
 }).strict()
 
-// Cadastro de usuários
+// ==========================================
+// VALIDAÇÃO DA ATUALIZAÇÃO DO PERFIL
+// ==========================================
+
+const updateProfileSchema = z.object({
+  name: z.string()
+    .trim()
+    .min(3, 'O nome deve ter pelo menos 3 caracteres.')
+    .max(100, 'O nome deve ter até 100 caracteres.'),
+
+  email: z.string()
+    .trim()
+    .email('Informe um e-mail válido.')
+    .max(254)
+    .transform((email) => email.toLowerCase()),
+
+  currentPassword: z.string()
+    .min(1, 'Informe sua senha atual.')
+    .refine(
+      (password) => Buffer.byteLength(password, 'utf8') <= 72,
+      'A senha excede o tamanho permitido.'
+    ),
+}).strict()
+
+// ==========================================
+// CADASTRO DE USUÁRIOS
+// ==========================================
+
 export async function register(req: Request, res: Response) {
   try {
     const validation = registerSchema.safeParse(req.body)
@@ -39,7 +70,6 @@ export async function register(req: Request, res: Response) {
 
     const { name, email, password, role } = validation.data
 
-    // Verificar se o e-mail já está cadastrado
     const existingUser = await prisma.user.findUnique({
       where: { email },
     })
@@ -50,10 +80,8 @@ export async function register(req: Request, res: Response) {
       })
     }
 
-    // Proteger a senha com hash
     const passwordHash = await bcrypt.hash(password, 12)
 
-    // Criar usuário e registro de auditoria
     const user = await prisma.$transaction(async (tx) => {
       const newUser = await tx.user.create({
         data: {
@@ -89,7 +117,6 @@ export async function register(req: Request, res: Response) {
     })
 
   } catch (error) {
-    // Tratar duplicidade mesmo em cadastros simultâneos
     if (
       typeof error === 'object' &&
       error !== null &&
@@ -108,6 +135,11 @@ export async function register(req: Request, res: Response) {
     })
   }
 }
+
+// ==========================================
+// LOGIN DE USUÁRIOS
+// ==========================================
+
 export async function login(req: Request, res: Response) {
   try {
     const { email, password } = req.body
@@ -176,9 +208,234 @@ export async function login(req: Request, res: Response) {
         role: user.role,
       },
     })
+
   } catch {
     return res.status(500).json({
       error: 'Erro interno ao realizar login.',
+    })
+  }
+}
+
+// ==========================================
+// ATUALIZAÇÃO DO PRÓPRIO PERFIL
+// ==========================================
+
+export async function updateProfile(
+  req: Request,
+  res: Response
+) {
+  try {
+    const authenticatedUser = res.locals.user
+
+    if (!authenticatedUser?.id) {
+      return res.status(401).json({
+        message: 'Usuário não autenticado.',
+      })
+    }
+
+    const validation = updateProfileSchema.safeParse(req.body)
+
+    if (!validation.success) {
+      return res.status(400).json({
+        message: 'Dados do perfil inválidos.',
+        errors: validation.error.issues.map((issue) => ({
+          field: issue.path.join('.'),
+          message: issue.message,
+        })),
+      })
+    }
+
+    const { name, email, currentPassword } = validation.data
+
+    const user = await prisma.user.findUnique({
+      where: {
+        id: authenticatedUser.id,
+      },
+    })
+
+    if (!user || user.status !== 'ACTIVE') {
+      return res.status(401).json({
+        message: 'Usuário indisponível.',
+      })
+    }
+
+    if (
+      user.role !== 'DONOR' &&
+      user.role !== 'BENEFICIARY'
+    ) {
+      return res.status(403).json({
+        message: 'Você não possui permissão para esta operação.',
+      })
+    }
+
+    // ==========================================
+    // CONFIRMAÇÃO DE SENHA COM RATE LIMITING
+    // ==========================================
+
+    const passwordResult = await verifyProfilePassword(
+      user.id,
+      currentPassword,
+      user.passwordHash
+    )
+
+    // Bloqueio temporário por excesso de tentativas
+    if (passwordResult.status === 'BLOCKED') {
+      const retryAfter = passwordResult.retryAfter
+
+      const remainingMinutes = Math.max(
+        1,
+        Math.ceil(retryAfter / 60)
+      )
+
+      res.setHeader(
+        'Retry-After',
+        String(retryAfter)
+      )
+
+      return res.status(429).json({
+        message:
+          `Muitas tentativas incorretas. ` +
+          `Tente novamente em aproximadamente ` +
+          `${remainingMinutes} minuto(s).`,
+
+        code: 'PROFILE_RATE_LIMITED',
+        retryAfter,
+        remainingAttempts: 0,
+      })
+    }
+
+    // Senha incorreta com tentativas restantes
+    if (passwordResult.status === 'INVALID') {
+      return res.status(403).json({
+        message:
+          `A senha atual está incorreta. ` +
+          `Tentativas restantes: ` +
+          `${passwordResult.remainingAttempts}.`,
+
+        code: 'INVALID_CURRENT_PASSWORD',
+        remainingAttempts: passwordResult.remainingAttempts,
+      })
+    }
+
+    // ==========================================
+    // VERIFICAR DISPONIBILIDADE DO E-MAIL
+    // ==========================================
+
+    const existingUser = await prisma.user.findUnique({
+      where: { email },
+    })
+
+    if (existingUser && existingUser.id !== user.id) {
+      return res.status(409).json({
+        message: 'Não foi possível utilizar este e-mail.',
+      })
+    }
+
+    // Identificar quais campos foram alterados
+    const changedFields: string[] = []
+
+    if (name !== user.name) {
+      changedFields.push('name')
+    }
+
+    if (email !== user.email) {
+      changedFields.push('email')
+    }
+
+    // Evitar atualizações desnecessárias
+    if (changedFields.length === 0) {
+      return res.status(200).json({
+        message: 'Nenhuma alteração foi identificada.',
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          status: user.status,
+          updatedAt: user.updatedAt,
+        },
+      })
+    }
+
+    // ==========================================
+    // ATUALIZAR PERFIL E REGISTRAR AUDITORIA
+    // ==========================================
+
+    const updatedUser = await prisma.$transaction(async (tx) => {
+      const result = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          status: 'ACTIVE',
+          role: user.role,
+          passwordHash: user.passwordHash,
+          updatedAt: user.updatedAt,
+        },
+        data: {
+          name,
+          email,
+        },
+      })
+
+      if (result.count !== 1) {
+        return null
+      }
+
+      const updated = await tx.user.findUniqueOrThrow({
+        where: {
+          id: user.id,
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          status: true,
+          updatedAt: true,
+        },
+      })
+
+      await tx.auditLog.create({
+        data: {
+          userId: user.id,
+          action: 'USER_PROFILE_UPDATED',
+          details: JSON.stringify({
+            changedFields,
+          }),
+        },
+      })
+
+      return updated
+    })
+
+    if (!updatedUser) {
+      return res.status(409).json({
+        message:
+          'A conta foi modificada. ' +
+          'Atualize os dados e tente novamente.',
+      })
+    }
+
+    return res.status(200).json({
+      message: 'Perfil atualizado com sucesso.',
+      user: updatedUser,
+    })
+
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'P2002'
+    ) {
+      return res.status(409).json({
+        message: 'Não foi possível utilizar este e-mail.',
+      })
+    }
+
+    console.error('Falha interna na atualização do perfil.')
+
+    return res.status(500).json({
+      message: 'Erro interno ao atualizar o perfil.',
     })
   }
 }

@@ -5,8 +5,8 @@ import { logoutUser } from '../services/auth'
 import { LayoutDashboard, HandHeart, ClipboardList, PackageCheck, UserRound, ShieldCheck, LogOut, RefreshCw } from 'lucide-react'
 import logo from '../assets/logo-je-solidario.png'
 
-import { createHelpRequest, getMyHelpRequests } from '../services/api'
-import type { HelpRequest, HelpRequestCategory } from '../services/api'
+import { createHelpRequest, getMyHelpRequests, getAuthenticatedUser, updateProfile } from '../services/api'
+import type { HelpRequest, HelpRequestCategory, User } from '../services/api'
 
 const statusLabels = {
   PENDING: 'Em análise',
@@ -33,6 +33,96 @@ function BeneficiaryDashboard() {
   const submitLock = useRef(false)
   const [refresh, setRefresh] = useState(0)
 
+  const [profileRefresh, setProfileRefresh] = useState(0)
+  const profileSubmitLock = useRef(false)
+  const [user, setUser] = useState<User | null>(null)
+  const [loadingProfile, setLoadingProfile] = useState(true)
+  const [profileError, setProfileError] = useState('')
+  const [editingProfile, setEditingProfile] = useState(false)
+  const [profileName, setProfileName] = useState('')
+  const [profileEmail, setProfileEmail] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [profileFeedback, setProfileFeedback] = useState('')
+  const [profileSaved, setProfileSaved] = useState(false)
+
+  function cancelProfileEdit() {
+    setEditingProfile(false)
+    setCurrentPassword('')
+    setProfileFeedback('')
+    setProfileSaved(false)
+  }
+
+  function startProfileEdit() {
+    if (!user || loadingProfile || savingProfile) return
+    setProfileName(user.name)
+    setProfileEmail(user.email)
+    setCurrentPassword('')
+    setProfileFeedback('')
+    setProfileSaved(false)
+    setEditingProfile(true)
+  }
+
+  async function handleProfileUpdate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (profileSubmitLock.current || savingProfile || !user || loadingProfile) return
+    setProfileFeedback('')
+    setProfileSaved(false)
+    if (profileName.trim().length < 3 || !currentPassword || new TextEncoder().encode(currentPassword).length > 72) {
+      setProfileFeedback('Confira o nome e a senha atual.')
+      return
+    }
+    profileSubmitLock.current = true
+    setSavingProfile(true)
+    const token = sessionStorage.getItem('token')
+    try {
+      const response = await updateProfile({
+        name: profileName.trim(),
+        email: profileEmail.trim().toLowerCase(),
+        currentPassword,
+      })
+      if (sessionStorage.getItem('token') !== token) return
+      setUser(response.user)
+      sessionStorage.setItem('user', JSON.stringify(response.user))
+      setEditingProfile(false)
+      setProfileSaved(true)
+      setProfileFeedback(response.message)
+    } catch (error) {
+      setProfileFeedback(error instanceof Error ? error.message : 'Não foi possível atualizar o perfil.')
+    } finally {
+      profileSubmitLock.current = false
+      setCurrentPassword('')
+      setSavingProfile(false)
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    async function loadProfile() {
+      setLoadingProfile(true)
+      setProfileError('')
+      setUser(null)
+      try {
+        const token = sessionStorage.getItem('token')
+        if (!token) throw new Error('Sessão indisponível. Entre novamente.')
+        const response = await getAuthenticatedUser(token)
+        if (!response.user || response.user.role !== 'BENEFICIARY') {
+          throw new Error('Perfil de acesso indisponível.')
+        }
+        if (active) setUser(response.user)
+      } catch (error) {
+        if (active) setProfileError(error instanceof Error ? error.message : 'Não foi possível carregar o perfil.')
+      } finally {
+        if (active) setLoadingProfile(false)
+      }
+    }
+    void loadProfile()
+    return () => { active = false }
+  }, [profileRefresh])
+
+  const displayName = user?.name || (loadingProfile ? 'Carregando...' : 'Perfil indisponível')
+  const initial = user?.name.trim().charAt(0).toLocaleUpperCase('pt-BR') || 'B'
+
   useEffect(() => {
     let cancelled = false
     getMyHelpRequests()
@@ -52,6 +142,14 @@ function BeneficiaryDashboard() {
     setLoading(true)
     setLoadError('')
     setRefresh((value) => value + 1)
+  }
+
+  const refreshing = loading || loadingProfile
+
+  function refreshData() {
+    if (refreshing || submitting || savingProfile || editingProfile) return
+    refreshRequests()
+    setProfileRefresh((value) => value + 1)
   }
 
   const menu = [
@@ -135,7 +233,10 @@ function BeneficiaryDashboard() {
             <button
               key={item.id}
               type="button"
+              disabled={savingProfile}
+              aria-pressed={activeTab === item.id}
               onClick={() => {
+                if (item.id !== 'profile' && activeTab === 'profile') cancelProfileEdit()
                 setActiveTab(item.id)
                 setMessage('')
               }}
@@ -175,27 +276,27 @@ function BeneficiaryDashboard() {
 
             <button
               type="button"
-              onClick={refreshRequests}
-              disabled={loading || submitting}
-              aria-busy={loading}
+              onClick={refreshData}
+              disabled={refreshing || submitting || savingProfile || editingProfile}
+              aria-busy={refreshing}
               className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-[#0066CC] transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <RefreshCw size={16} className={loading ? 'motion-safe:animate-spin' : ''} aria-hidden="true" />
-              {loading ? 'Atualizando...' : 'Atualizar dados'}
+              <RefreshCw size={16} className={refreshing ? 'motion-safe:animate-spin' : ''} aria-hidden="true" />
+              {refreshing ? 'Atualizando...' : 'Atualizar dados'}
             </button>
 
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-slate-800">
-                Beneficiário
+                {displayName}
               </p>
 
               <p className="text-xs text-slate-500">
-                Projeto acadêmico
+                Beneficiário
               </p>
             </div>
 
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 font-bold text-[#0066CC]">
-              B
+              {initial}
             </div>
 
           </div>
@@ -217,7 +318,7 @@ function BeneficiaryDashboard() {
 
               <div>
                 <h2 className="text-3xl font-bold text-[#003366]">
-                  Olá, beneficiário!
+                  Olá, {user?.name.trim().split(/\s+/)[0] || 'beneficiário'}!
                 </h2>
 
                 <p className="mt-2 text-slate-500">
@@ -502,28 +603,78 @@ function BeneficiaryDashboard() {
 
           {/* Perfil */}
           {activeTab === 'profile' && (
-            <section className="rounded-xl border border-slate-200 bg-white p-8">
+            <section className="rounded-xl border border-blue-100 bg-white p-8 shadow-sm">
 
               <h2 className="text-2xl font-bold text-[#003366]">
                 Meu perfil
               </h2>
 
-              <div className="mt-6 space-y-4 text-slate-600">
+              <p className="mt-2 text-sm text-slate-500">
+                Informações da sua conta.
+              </p>
 
-                <p>
-                  <strong>Nome:</strong> Beneficiário demonstrativo
-                </p>
-
-                <p>
-                  <strong>Perfil:</strong> Beneficiário
-                </p>
-
-                <p>
-                  Os dados da conta serão disponibilizados após
-                  a integração com o servidor.
-                </p>
-
-              </div>
+              {loadingProfile && <p role="status" className="mt-6 text-sm text-slate-500">Carregando perfil...</p>}
+              {profileError && <p role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{profileError}</p>}
+              {!loadingProfile && !profileError && user && (
+                <>
+                  <div className="mt-6 flex items-center gap-4">
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-blue-100 text-2xl font-bold text-[#0066CC]">
+                      {initial}
+                    </div>
+                    <div className="min-w-0 break-words">
+                      <p className="font-semibold text-[#003366]">{user.name}</p>
+                      <p className="text-sm text-slate-500">J&E Solidário</p>
+                    </div>
+                  </div>
+                  <div className="mt-6 space-y-4 break-words rounded-xl bg-blue-50 p-5 text-slate-600">
+                    <p><strong>Nome:</strong> {user.name}</p>
+                    <p><strong>E-mail:</strong> {user.email}</p>
+                    <p><strong>Perfil:</strong> Beneficiário</p>
+                  </div>
+                  {!editingProfile && (
+                    <button type="button" onClick={startProfileEdit}
+                      className="mt-6 rounded-lg bg-[#0066CC] px-6 py-3 font-semibold text-white transition hover:bg-[#0052A3]">
+                      Editar perfil
+                    </button>
+                  )}
+                  {editingProfile && (
+                    <form onSubmit={handleProfileUpdate} className="mt-6 max-w-xl space-y-5">
+                      <h3 className="text-lg font-semibold text-[#003366]">Editar dados cadastrais</h3>
+                      <div>
+                        <label htmlFor="profileName" className="mb-2 block font-medium text-slate-700">Nome completo</label>
+                        <input id="profileName" autoComplete="name" required minLength={3} maxLength={100}
+                          value={profileName} disabled={savingProfile} onChange={(event) => setProfileName(event.target.value)}
+                          className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                      </div>
+                      <div>
+                        <label htmlFor="profileEmail" className="mb-2 block font-medium text-slate-700">E-mail</label>
+                        <input id="profileEmail" type="email" autoComplete="email" required maxLength={254}
+                          value={profileEmail} disabled={savingProfile} onChange={(event) => setProfileEmail(event.target.value)}
+                          className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                        <p className="mt-2 text-xs text-slate-500">Se alterar o e-mail, utilize o novo endereço no próximo login.</p>
+                      </div>
+                      <div>
+                        <label htmlFor="currentPassword" className="mb-2 block font-medium text-slate-700">Senha atual</label>
+                        <input id="currentPassword" type="password" autoComplete="current-password" required maxLength={72}
+                          value={currentPassword} disabled={savingProfile} onChange={(event) => setCurrentPassword(event.target.value)}
+                          className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                      </div>
+                      <p className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-slate-600">Por segurança, confirme sua senha atual. Cinco tentativas incorretas podem bloquear a edição por 15 minutos.</p>
+                      <div className="flex flex-wrap gap-3">
+                        <button type="submit" disabled={savingProfile} className="rounded-lg bg-[#0066CC] px-6 py-3 font-semibold text-white hover:bg-[#0052A3] disabled:opacity-50">
+                          {savingProfile ? 'Salvando...' : 'Salvar alterações'}
+                        </button>
+                        <button type="button" disabled={savingProfile} onClick={cancelProfileEdit} className="rounded-lg border border-slate-300 px-6 py-3 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancelar</button>
+                      </div>
+                    </form>
+                  )}
+                  {profileFeedback && (
+                    <p role={profileSaved ? 'status' : 'alert'} className={`mt-4 rounded-lg border p-4 text-sm ${profileSaved ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'}`}>
+                      {profileFeedback}
+                    </p>
+                  )}
+                </>
+              )}
 
             </section>
           )}
