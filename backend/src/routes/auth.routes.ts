@@ -27,7 +27,7 @@ router.get('/me', authenticate, (_req, res) => {
 router.patch(
   '/profile',
   authenticate,
-  authorize('DONOR', 'BENEFICIARY'),
+  authorize('DONOR', 'BENEFICIARY', 'ADMIN'),
   updateProfile
 )
 

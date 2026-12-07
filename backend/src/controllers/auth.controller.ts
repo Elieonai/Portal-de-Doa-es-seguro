@@ -261,7 +261,8 @@ export async function updateProfile(
 
     if (
       user.role !== 'DONOR' &&
-      user.role !== 'BENEFICIARY'
+      user.role !== 'BENEFICIARY' &&
+      user.role !== 'ADMIN'
     ) {
       return res.status(403).json({
         message: 'Você não possui permissão para esta operação.',
@@ -320,6 +321,13 @@ export async function updateProfile(
     // ==========================================
     // VERIFICAR DISPONIBILIDADE DO E-MAIL
     // ==========================================
+
+    // Proteger o e-mail de acesso administrativo.
+    if (user.role === 'ADMIN' && email !== user.email) {
+      return res.status(403).json({
+        message: 'A alteração do e-mail administrativo não está disponível.',
+      })
+    }
 
     const existingUser = await prisma.user.findUnique({
       where: { email },

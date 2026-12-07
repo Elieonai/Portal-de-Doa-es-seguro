@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { logoutUser } from '../services/auth'
-import { LayoutDashboard, Users, HandCoins, ClipboardList, Megaphone, ChartNoAxesCombined, ShieldCheck, LogOut, RefreshCw } from 'lucide-react'
-import { getCampaigns, createCampaign, updateCampaign, updateCampaignStatus, getAllDonations, getAllUsers, updateUserStatus, getAllHelpRequests, updateHelpRequestStatus, getAllAuditLogs } from '../services/api'
-import type { Campaign, CampaignStatus, AdminDonation, AdminUser, UserRole, UserStatus, AuditLog } from '../services/api'
+import { LayoutDashboard, Users, HandCoins, ClipboardList, Megaphone, ChartNoAxesCombined, ShieldCheck, LogOut, RefreshCw, UserRound } from 'lucide-react'
+import { getCampaigns, createCampaign, updateCampaign, updateCampaignStatus, getAllDonations, getAllUsers, updateUserStatus, getAllHelpRequests, updateHelpRequestStatus, getAllAuditLogs, getAuthenticatedUser, updateProfile } from '../services/api'
+import type { Campaign, CampaignStatus, AdminDonation, AdminUser, UserRole, UserStatus, AuditLog, User } from '../services/api'
 import logo from '../assets/logo-je-solidario.png'
 
 const roleLabels: Record<UserRole, string> = { DONOR: 'Doador', BENEFICIARY: 'Beneficiário', ADMIN: 'Administrador' }
@@ -29,6 +29,8 @@ const campaignLabels: Record<CampaignStatus, string> = { ACTIVE: 'Ativa', COMPLE
 
 const auditLabels: Record<string, string> = {
   USER_REGISTERED: 'Cadastro de usuário',
+  USER_PROFILE_UPDATED: 'Atualização de perfil',
+  USER_PROFILE_RATE_LIMITED: 'Bloqueio temporário de edição de perfil',
   USER_STATUS_UPDATED: 'Alteração de status de usuário',
   ADMIN_CREATED: 'Criação de administrador',
   ADMIN_PASSWORD_RESET: 'Redefinição de senha administrativa',
@@ -50,6 +52,78 @@ function normalizeSearch(value: string) {
 
 function AdminDashboard() {
   const [activeTab, setActiveTab] = useState('overview')
+  const [profile, setProfile] = useState<User | null>(null)
+  const [profileLoading, setProfileLoading] = useState(true)
+  const [profileRefresh, setProfileRefresh] = useState(0)
+  const [profileError, setProfileError] = useState('')
+  const [profileMessage, setProfileMessage] = useState('')
+  const [profileEditing, setProfileEditing] = useState(false)
+  const [profileSaving, setProfileSaving] = useState(false)
+  const [profileName, setProfileName] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const profileLock = useRef(false)
+
+  useEffect(() => {
+    let cancelled = false
+    const token = sessionStorage.getItem('token')
+    async function loadProfile() {
+      try {
+        if (!token) throw new Error('Sessão indisponível. Entre novamente.')
+        const response = await getAuthenticatedUser(token)
+        if (response.user.role !== 'ADMIN') throw new Error('Perfil administrativo indisponível.')
+        if (!cancelled && sessionStorage.getItem('token') === token) setProfile(response.user)
+      } catch (error) {
+        if (!cancelled) {
+          setProfile(null)
+          setProfileError(error instanceof Error ? error.message : 'Erro ao consultar perfil.')
+        }
+      } finally {
+        if (!cancelled) setProfileLoading(false)
+      }
+    }
+    void loadProfile()
+    return () => { cancelled = true }
+  }, [profileRefresh])
+
+  function cancelProfileEdit() {
+    setProfileEditing(false)
+    setCurrentPassword('')
+    setProfileError('')
+    setProfileMessage('')
+  }
+
+  async function handleProfileUpdate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!profile || profileLoading || profileLock.current) return
+    setProfileError('')
+    setProfileMessage('')
+    const name = profileName.trim()
+    if (name.length < 3 || name.length > 100 || !currentPassword || new TextEncoder().encode(currentPassword).length > 72) {
+      setProfileError('Confira o nome e a senha atual.')
+      return
+    }
+    const token = sessionStorage.getItem('token')
+    if (!token) { setProfileError('Sessão indisponível. Entre novamente.'); return }
+    profileLock.current = true
+    setProfileSaving(true)
+    try {
+      const response = await updateProfile({ name, email: profile.email, currentPassword })
+      if (sessionStorage.getItem('token') !== token) return
+      setProfile(response.user)
+      sessionStorage.setItem('user', JSON.stringify(response.user))
+      setProfileEditing(false)
+      setProfileMessage(response.message)
+      reloadUsers()
+      reloadAuditLogs()
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : 'Erro ao atualizar perfil.')
+      reloadAuditLogs()
+    } finally {
+      setCurrentPassword('')
+      setProfileSaving(false)
+      profileLock.current = false
+    }
+  }
   const [campaignName, setCampaignName] = useState('')
   const [campaignGoal, setCampaignGoal] = useState('')
   const [editingCampaign, setEditingCampaign] = useState<string | null>(null)
@@ -195,11 +269,14 @@ function AdminDashboard() {
     return (!auditFilter || log.action === auditFilter) && searchable.includes(query)
   })
 
-  const refreshing = userLoading || donationLoading || requestLoading || campaignLoading || auditLoading
-  const refreshDisabled = refreshing || userSaving || requestSaving || saving
+  const refreshing = profileLoading || userLoading || donationLoading || requestLoading || campaignLoading || auditLoading
+  const refreshDisabled = profileSaving || profileEditing || refreshing || userSaving || requestSaving || saving
 
   function reloadAll() {
     if (refreshDisabled || requestLock.current) return
+    setProfileLoading(true)
+    setProfileError('')
+    setProfileRefresh(value => value + 1)
     reloadUsers()
     reloadDonations()
     reloadRequests()
@@ -215,6 +292,7 @@ function AdminDashboard() {
     { id: 'campaigns', label: 'Campanhas', icon: Megaphone },
     { id: 'reports', label: 'Relatórios', icon: ChartNoAxesCombined },
     { id: 'security', label: 'Segurança', icon: ShieldCheck },
+    { id: 'profile', label: 'Meu perfil', icon: UserRound },
   ]
 
   const completedDonations = donations.filter(
@@ -386,6 +464,8 @@ function AdminDashboard() {
               key={item.id}
               type="button"
               onClick={() => {
+                if (profileLock.current) return
+                if (activeTab === 'profile' && item.id !== 'profile' && profileEditing) cancelProfileEdit()
                 setActiveTab(item.id)
                 setMessage('')
               }}
@@ -430,7 +510,7 @@ function AdminDashboard() {
 
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-slate-800">
-                Administrador
+                {profile?.name ?? (profileLoading ? 'Carregando...' : 'Administrador')}
               </p>
 
               <p className="text-xs text-slate-500">
@@ -439,7 +519,7 @@ function AdminDashboard() {
             </div>
 
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-700">
-              A
+              {profile?.name.trim().charAt(0).toLocaleUpperCase('pt-BR') || 'A'}
             </div>
 
           </div>
@@ -480,7 +560,7 @@ function AdminDashboard() {
             <>
               <div>
                 <h2 className="text-3xl font-bold text-[#00315c]">
-                  Olá, administrador!
+                  Olá, {profile?.name ?? 'administrador'}!
                 </h2>
 
                 <p className="mt-2 text-slate-500">
@@ -1058,6 +1138,52 @@ function AdminDashboard() {
 
               </div>
 
+            </section>
+          )}
+
+          {/* Meu perfil */}
+          {activeTab === 'profile' && (
+            <section className={cardClass}>
+              <h2 className="text-2xl font-bold text-slate-900">Meu perfil</h2>
+              <p className="mt-2 text-slate-500">Gerencie seus dados cadastrais administrativos.</p>
+              {profileLoading && <p role="status" className="mt-4">Carregando perfil...</p>}
+              {!profileLoading && profile && (
+                <div className="mt-6 space-y-5">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div><p className="text-sm text-slate-500">Nome completo</p><p className="font-semibold">{profile.name}</p></div>
+                    <div><p className="text-sm text-slate-500">E-mail</p><p className="break-words font-semibold">{profile.email}</p></div>
+                    <div><p className="text-sm text-slate-500">Perfil de acesso</p><p className="font-semibold">Administrador</p></div>
+                  </div>
+                  {!profileEditing ? (
+                    <button type="button" onClick={() => { setProfileName(profile.name); setCurrentPassword(''); setProfileError(''); setProfileMessage(''); setProfileEditing(true) }} className="rounded-lg bg-[#0066cc] px-5 py-3 font-semibold text-white hover:bg-blue-800">Editar perfil</button>
+                  ) : (
+                    <form onSubmit={handleProfileUpdate} className="max-w-xl space-y-4 border-t border-slate-200 pt-5">
+                      <div>
+                        <label htmlFor="profileName" className="mb-2 block font-medium">Nome completo</label>
+                        <input id="profileName" autoComplete="name" required minLength={3} maxLength={100} value={profileName} disabled={profileSaving} onChange={event => setProfileName(event.target.value)} className={inputClass} />
+                      </div>
+                      <div>
+                        <label htmlFor="profileEmail" className="mb-2 block font-medium">E-mail protegido</label>
+                        <input id="profileEmail" type="email" value={profile.email} readOnly className={`${inputClass} bg-slate-100`} />
+                      </div>
+                      <div>
+                        <label htmlFor="currentPassword" className="mb-2 block font-medium">Senha atual</label>
+                        <input id="currentPassword" type="password" autoComplete="current-password" required value={currentPassword} disabled={profileSaving} onChange={event => setCurrentPassword(event.target.value)} className={inputClass} />
+                      </div>
+                      <div className="flex flex-wrap gap-3">
+                        <button type="submit" disabled={profileSaving} className="rounded-lg bg-[#0066cc] px-5 py-3 font-semibold text-white disabled:opacity-50">{profileSaving ? 'Salvando...' : 'Salvar alterações'}</button>
+                        <button type="button" disabled={profileSaving} onClick={cancelProfileEdit} className="rounded-lg bg-slate-100 px-5 py-3 text-slate-700">Cancelar</button>
+                      </div>
+                    </form>
+                  )}
+                  <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-slate-700">
+                    <p className="font-semibold">Proteção da conta administrativa</p>
+                    <p className="mt-2">Somente o nome pode ser alterado. Cinco tentativas incorretas de confirmação da senha em 15 minutos bloqueiam temporariamente a edição por 15 minutos. Alterações são registradas na auditoria.</p>
+                  </div>
+                </div>
+              )}
+              {profileError && <p role="alert" className="mt-4 rounded-lg bg-red-100 p-3 text-red-700">{profileError}</p>}
+              {profileMessage && <p role="status" className="mt-4 rounded-lg bg-emerald-100 p-3 text-emerald-700">{profileMessage}</p>}
             </section>
           )}
 
