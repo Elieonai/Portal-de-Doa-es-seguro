@@ -11,8 +11,8 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { logoutUser } from '../services/auth'
-import { createDonation, getMyDonations } from '../services/api'
-import type { Donation } from '../services/api'
+import { createDonation, getMyDonations, getAuthenticatedUser } from '../services/api'
+import type { Donation, User } from '../services/api'
 import logo from '../assets/logo-je-solidario.png'
 
 
@@ -31,6 +31,37 @@ function DonorDashboard() {
   const [loadingCampaigns, setLoadingCampaigns] = useState(true)
   const [campaignError, setCampaignError] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const [user, setUser] = useState<User | null>(null)
+  const [loadingProfile, setLoadingProfile] = useState(true)
+  const [profileError, setProfileError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    async function loadProfile() {
+      setLoadingProfile(true)
+      setProfileError('')
+      setUser(null)
+      try {
+        const token = sessionStorage.getItem('token')
+        if (!token) throw new Error('Sessão indisponível. Entre novamente.')
+        const response = await getAuthenticatedUser(token)
+        if (!response.user || response.user.role !== 'DONOR') {
+          throw new Error('Perfil de acesso indisponível.')
+        }
+        if (active) setUser(response.user)
+      } catch (error) {
+        if (active) setProfileError(error instanceof Error ? error.message : 'Não foi possível carregar o perfil.')
+      } finally {
+        if (active) setLoadingProfile(false)
+      }
+    }
+    void loadProfile()
+    return () => { active = false }
+  }, [refresh])
+
+  const displayName = user?.name || (loadingProfile ? 'Carregando...' : 'Perfil indisponível')
+  const initial = user?.name.trim().charAt(0).toLocaleUpperCase('pt-BR') || 'D'
+
 
   useEffect(() => {
     const controller = new AbortController()
@@ -111,7 +142,7 @@ function DonorDashboard() {
     0
   )
 
-  const refreshing = loadingCampaigns || loadingDonations
+  const refreshing = loadingCampaigns || loadingDonations || loadingProfile
 
   function refreshData() {
     if (refreshing || submitting) return
@@ -250,16 +281,16 @@ function DonorDashboard() {
             </button>
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-[#003366]">
-                Doador
+                {displayName}
               </p>
 
               <p className="text-xs text-slate-500">
-                Conta demonstrativa
+                Doador
               </p>
             </div>
 
             <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-100 font-bold text-[#0066CC]">
-              D
+              {initial}
             </div>
           </div>
 
@@ -280,7 +311,7 @@ function DonorDashboard() {
 
               <div>
                 <h2 className="text-3xl font-bold text-[#003366]">
-                  Olá, doador!
+                  Olá, {user?.name.trim().split(/\s+/)[0] || 'doador'}!
                 </h2>
 
                 <p className="mt-2 text-slate-500">
@@ -548,36 +579,26 @@ function DonorDashboard() {
                 Informações da sua conta.
               </p>
 
-              <div className="mt-6 flex items-center gap-4">
-                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-blue-100 text-2xl font-bold text-[#0066CC]">
-                  D
-                </div>
-
-                <div>
-                  <p className="font-semibold text-[#003366]">
-                    Doador demonstrativo
-                  </p>
-
-                  <p className="text-sm text-slate-500">
-                    J&E Solidário
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-6 space-y-4 rounded-xl bg-blue-50 p-5 text-slate-600">
-                <p>
-                  <strong>Nome:</strong> Doador demonstrativo
-                </p>
-
-                <p>
-                  <strong>Perfil:</strong> Doador
-                </p>
-
-                <p className="text-sm">
-                  A exibição dos dados da conta será integrada
-                  em uma próxima etapa.
-                </p>
-              </div>
+              {loadingProfile && <p role="status" className="mt-6 text-sm text-slate-500">Carregando perfil...</p>}
+              {profileError && <p role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{profileError}</p>}
+              {!loadingProfile && !profileError && user && (
+                <>
+                  <div className="mt-6 flex items-center gap-4">
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-blue-100 text-2xl font-bold text-[#0066CC]">
+                      {initial}
+                    </div>
+                    <div className="min-w-0 break-words">
+                      <p className="font-semibold text-[#003366]">{user.name}</p>
+                      <p className="text-sm text-slate-500">J&E Solidário</p>
+                    </div>
+                  </div>
+                  <div className="mt-6 space-y-4 break-words rounded-xl bg-blue-50 p-5 text-slate-600">
+                    <p><strong>Nome:</strong> {user.name}</p>
+                    <p><strong>E-mail:</strong> {user.email}</p>
+                    <p><strong>Perfil:</strong> Doador</p>
+                  </div>
+                </>
+              )}
 
             </section>
           )}
